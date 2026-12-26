@@ -20,7 +20,7 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.2.0';
+} from './firebase.js?v=1.2.1';
 import {
   APP_VERSION,
   CATEGORIES,
@@ -38,7 +38,7 @@ import {
   MATERIAL_SUGGESTIONS,
   QTY_PRESETS,
   THREAD_PRESETS
-} from './schema.js?v=1.2.0';
+} from './schema.js?v=1.2.1';
 
 const PAGE_SIZE = 60;
 

@@ -42,12 +42,18 @@
 html, body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  min-height: 100dvh;
+  overflow-x: clip;
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif;
   font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  touch-action: manipulation;
 }
 
 .hidden { display: none !important; }
@@ -56,6 +62,8 @@ html, body {
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 .app-shell {
+  width: 100%;
+  min-width: 0;
   max-width: 1240px;
   margin: 0 auto;
   padding: calc(14px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom));
@@ -621,7 +629,7 @@ table.inv-table tbody tr:hover { background: var(--bg); }
 }
 .modal-sheet {
   width: 100%;
-  max-height: 92vh;
+  max-height: 92dvh;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 15px;
@@ -697,7 +705,8 @@ table.inv-table tbody tr:hover { background: var(--bg); }
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
   .hide-sm { display: none; }
   .modal-backdrop { align-items: flex-end; padding: 0; }
-  .modal-sheet { border-radius: 18px 18px 0 0; max-height: 94vh; }
+  .modal-sheet { border-radius: 18px 18px 0 0; max-height: 94dvh; }
+  .input, select.input, textarea.input { font-size: 16px; }
 }
 
 @media print {
