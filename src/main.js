@@ -20,7 +20,7 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.1.0';
+} from './firebase.js?v=1.2.0';
 import {
   APP_VERSION,
   CATEGORIES,
@@ -38,7 +38,7 @@ import {
   MATERIAL_SUGGESTIONS,
   QTY_PRESETS,
   THREAD_PRESETS
-} from './schema.js?v=1.1.0';
+} from './schema.js?v=1.2.0';
 
 const PAGE_SIZE = 60;
 
@@ -61,6 +61,7 @@ const state = {
     sort: 'box'
   },
   currentPhoto: '',
+  receiptItems: [],
   lastError: null
 };
 
@@ -1064,6 +1065,305 @@ function populateDatalists() {
   });
 }
 
+function normalizeKey(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replaceAll('×', 'x')
+    .replaceAll(',', '.')
+    .replace(/\s+/g, '');
+}
+
+function findBestCatalogMatch(rItem) {
+  const rThread = normalizeKey(rItem.threadSize);
+  const rStd = normalizeKey(rItem.standard);
+  const rDrive = normalizeKey(rItem.driveType);
+  const rTokens = String(`${rItem.name || ''} ${rItem.rawText || ''}`)
+    .toLowerCase()
+    .split(/[^a-z0-9áäčďéíĺľňóôŕšťúýž]+/i)
+    .filter((t) => t.length >= 2);
+
+  let bestItem = null;
+  let bestScore = 0;
+
+  for (const cat of state.items) {
+    let score = 0;
+    if (cat.category === rItem.category) score += 3;
+    const cThread = normalizeKey(cat.threadSize);
+    if (rThread && cThread && (rThread === cThread || cThread.includes(rThread) || rThread.includes(cThread))) {
+      score += 5;
+    }
+    if (rItem.diameterMm && cat.diameterMm && Number(rItem.diameterMm) === Number(cat.diameterMm)) {
+      score += 2;
+    }
+    if (rItem.lengthMm && cat.lengthMm && Number(rItem.lengthMm) === Number(cat.lengthMm)) {
+      score += 3;
+    }
+    const cStd = normalizeKey(cat.standard);
+    if (rStd && cStd && rStd === cStd) score += 4;
+    const cDrive = normalizeKey(cat.driveType);
+    if (rDrive && cDrive && rDrive === cDrive) score += 2;
+
+    const cText = `${cat.name || ''} ${cat.material || ''} ${cat.finish || ''}`.toLowerCase();
+    let tokenHits = 0;
+    for (const tok of rTokens) {
+      if (cText.includes(tok)) tokenHits += 1;
+    }
+    score += Math.min(tokenHits, 3);
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestItem = cat;
+    }
+  }
+
+  return bestScore >= 6 ? bestItem : null;
+}
+
+async function openReceiptModal() {
+  if (!(await requireSignedIn())) return;
+  state.receiptItems = [];
+  document.getElementById('receipt-status').textContent = '';
+  document.getElementById('receipt-meta').classList.add('hidden');
+  document.getElementById('receipt-items-list').innerHTML = '';
+  document.getElementById('btn-apply-receipt').disabled = true;
+  openModal('modal-receipt');
+}
+
+async function handleReceiptFile(file) {
+  if (!file) return;
+  const statusEl = document.getElementById('receipt-status');
+  const metaEl = document.getElementById('receipt-meta');
+  const listEl = document.getElementById('receipt-items-list');
+  const applyBtn = document.getElementById('btn-apply-receipt');
+
+  statusEl.textContent = 'Spracovávam bloček…';
+  listEl.innerHTML = '';
+  metaEl.classList.add('hidden');
+  applyBtn.disabled = true;
+
+  let compressed;
+  try {
+    compressed = await compressPhotoForFirestore(file);
+  } catch (err) {
+    statusEl.textContent = '';
+    showToast(err.message || 'Chyba pri spracovaní fotky bločku.', true);
+    return;
+  }
+
+  statusEl.textContent = 'Čítam položky a porovnávam s boxami…';
+  try {
+    const idToken = await auth.currentUser?.getIdToken();
+    const res = await fetch('/api/scan-receipt', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {})
+      },
+      body: JSON.stringify({
+        imageBase64: compressed.base64,
+        mimeType: compressed.mimeType
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      statusEl.textContent = 'Chyba';
+      showToast(data.error || 'Skenovanie bločku zlyhalo.', true);
+      return;
+    }
+
+    const found = Array.isArray(data.items) ? data.items : [];
+    state.receiptItems = found.map((it) => {
+      const matched = findBestCatalogMatch(it);
+      return {
+        ...it,
+        checked: true,
+        matchedItemId: matched?.id || '',
+        mode: matched ? 'add_qty' : 'create_new',
+        boxId: matched?.boxId || state.boxes[0]?.id || ''
+      };
+    });
+
+    const storeParts = [data.store, data.date].filter(Boolean);
+    if (storeParts.length > 0 || found.length > 0) {
+      metaEl.textContent = `${storeParts.length ? storeParts.join(' · ') + ' — ' : ''}Nájdených položiek spojovacieho materiálu: ${found.length}`;
+      metaEl.classList.remove('hidden');
+    }
+
+    if (found.length === 0) {
+      statusEl.textContent = 'Žiadne zhody';
+      listEl.innerHTML = '<p class="helper-text">Na bločku sa nenašli žiadne skrutky, matice, podložky ani hmoždinky.</p>';
+      return;
+    }
+
+    statusEl.textContent = `Hotovo (${found.length})`;
+    renderReceiptItems();
+  } catch {
+    statusEl.textContent = 'Chyba';
+    showToast('Nepodarilo sa spojiť so serverom.', true);
+  }
+}
+
+function renderReceiptItems() {
+  const listEl = document.getElementById('receipt-items-list');
+  const applyBtn = document.getElementById('btn-apply-receipt');
+
+  const checkedCount = state.receiptItems.filter((i) => i.checked).length;
+  applyBtn.disabled = checkedCount === 0;
+  applyBtn.textContent = checkedCount > 0 ? `Použiť vybrané položky (${checkedCount})` : 'Použiť vybrané položky';
+
+  const boxOptions = (selectedId) =>
+    [
+      `<option value="">— Bez boxu —</option>`,
+      ...state.boxes.map((b) => `<option value="${escapeHtml(b.id)}" ${b.id === selectedId ? 'selected' : ''}>${escapeHtml(b.code)} — ${escapeHtml(b.name)}</option>`)
+    ].join('');
+
+  const itemMatchOptions = (selectedId) =>
+    [
+      `<option value="">+ Vytvoriť ako novú položku</option>`,
+      ...state.items.map((cat) => {
+        const b = getBoxById(cat.boxId);
+        return `<option value="${escapeHtml(cat.id)}" ${cat.id === selectedId ? 'selected' : ''}>+Pripočítať: ${escapeHtml(cat.name)} ${escapeHtml(cat.threadSize || '')} [${escapeHtml(b?.code || cat.boxCode || '—')}, ${cat.qty} ks]</option>`;
+      })
+    ].join('');
+
+  listEl.innerHTML = state.receiptItems
+    .map((it, idx) => {
+      const matched = it.matchedItemId ? state.items.find((c) => c.id === it.matchedItemId) : null;
+      const box = matched ? getBoxById(matched.boxId) : null;
+      return `
+        <div class="receipt-item-card ${it.checked ? '' : 'unchecked'}">
+          <div class="receipt-item-head">
+            <label class="receipt-check-wrap">
+              <input type="checkbox" data-rc-check="${idx}" ${it.checked ? 'checked' : ''} />
+              <div style="min-width:0">
+                <strong>${escapeHtml(it.name)}</strong>
+                <span class="subtitle mono"> ${escapeHtml(formatSpec(it))}</span>
+                ${it.rawText ? `<div class="receipt-raw">${escapeHtml(it.rawText)}</div>` : ''}
+              </div>
+            </label>
+            <span class="receipt-match-badge ${matched ? '' : 'receipt-match-new'}">
+              ${matched ? `Zhoda: ${escapeHtml(box?.code || matched.boxCode || 'Sklad')}` : 'Nová položka'}
+            </span>
+          </div>
+          <div class="receipt-controls">
+            <select class="input" data-rc-match="${idx}" aria-label="Akcia">${itemMatchOptions(it.mode === 'add_qty' ? it.matchedItemId : '')}</select>
+            <input class="input dim-num" type="number" min="1" max="100000" step="1" data-rc-qty="${idx}" value="${it.qty}" aria-label="Počet kusov" placeholder="ks" />
+            <select class="input" data-rc-box="${idx}" aria-label="Box" ${it.mode === 'add_qty' && it.matchedItemId ? 'disabled' : ''}>${boxOptions(it.boxId)}</select>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  listEl.querySelectorAll('[data-rc-check]').forEach((el) => {
+    el.addEventListener('change', () => {
+      state.receiptItems[Number(el.dataset.rcCheck)].checked = el.checked;
+      renderReceiptItems();
+    });
+  });
+  listEl.querySelectorAll('[data-rc-qty]').forEach((el) => {
+    el.addEventListener('change', () => {
+      state.receiptItems[Number(el.dataset.rcQty)].qty = Math.max(1, Math.round(Number(el.value) || 1));
+    });
+  });
+  listEl.querySelectorAll('[data-rc-match]').forEach((el) => {
+    el.addEventListener('change', () => {
+      const idx = Number(el.dataset.rcMatch);
+      if (el.value) {
+        state.receiptItems[idx].mode = 'add_qty';
+        state.receiptItems[idx].matchedItemId = el.value;
+      } else {
+        state.receiptItems[idx].mode = 'create_new';
+        state.receiptItems[idx].matchedItemId = '';
+      }
+      renderReceiptItems();
+    });
+  });
+  listEl.querySelectorAll('[data-rc-box]').forEach((el) => {
+    el.addEventListener('change', () => {
+      state.receiptItems[Number(el.dataset.rcBox)].boxId = el.value;
+    });
+  });
+}
+
+async function applyReceiptItems() {
+  const user = await requireSignedIn();
+  if (!user || !state.activeStorageId) return;
+  const selected = state.receiptItems.filter((i) => i.checked);
+  if (selected.length === 0) return;
+
+  const sid = state.activeStorageId;
+  const now = Date.now();
+  const email = (user.email || '').toLowerCase();
+  const ops = [];
+  let updatedCount = 0;
+  let createdCount = 0;
+
+  for (const it of selected) {
+    const addQty = Math.max(1, Math.round(Number(it.qty) || 1));
+    if (it.mode === 'add_qty' && it.matchedItemId) {
+      const existing = state.items.find((c) => c.id === it.matchedItemId);
+      if (existing) {
+        ops.push({
+          ref: doc(db, 'storages', sid, 'items', existing.id),
+          data: {
+            qty: Math.min(100000, (Number(existing.qty) || 0) + addQty),
+            updatedByEmail: email,
+            updatedAt: now
+          },
+          merge: true
+        });
+        updatedCount += 1;
+        continue;
+      }
+    }
+
+    const box = getBoxById(it.boxId);
+    ops.push({
+      ref: doc(collection(db, 'storages', sid, 'items')),
+      data: {
+        category: it.category || 'ine',
+        name: String(it.name || 'Spojovací materiál').slice(0, 120),
+        threadSize: String(it.threadSize || '').slice(0, 40),
+        diameterMm: it.diameterMm ?? null,
+        lengthMm: it.lengthMm ?? null,
+        headType: String(it.headType || '').slice(0, 60),
+        driveType: String(it.driveType || '').slice(0, 40),
+        material: String(it.material || '').slice(0, 60),
+        finish: String(it.finish || '').slice(0, 60),
+        standard: String(it.standard || '').slice(0, 40),
+        qty: addQty,
+        minQty: 10,
+        boxId: it.boxId || '',
+        boxCode: box?.code || '',
+        notes: it.rawText ? `Z bločku: ${it.rawText}`.slice(0, 500) : '',
+        photo: '',
+        createdByUid: user.uid,
+        updatedByEmail: email,
+        createdAt: now,
+        updatedAt: now
+      },
+      merge: false
+    });
+    createdCount += 1;
+  }
+
+  try {
+    for (let i = 0; i < ops.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const op of ops.slice(i, i + 400)) {
+        if (op.merge) batch.update(op.ref, op.data);
+        else batch.set(op.ref, op.data);
+      }
+      await batch.commit();
+    }
+    closeModal('modal-receipt');
+    showToast(`Hotovo: aktualizovaných ${updatedCount}, nových ${createdCount}.`);
+  } catch (err) {
+    showToast('Nepodarilo sa uložiť položky z bločku.', true);
+  }
+}
+
 function bindEvents() {
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
@@ -1083,8 +1383,20 @@ function bindEvents() {
   document.getElementById('btn-boxes').addEventListener('click', openBoxesModal);
   document.getElementById('btn-share').addEventListener('click', openShareModal);
   document.getElementById('btn-export').addEventListener('click', () => openModal('modal-export'));
+  document.getElementById('btn-scan-receipt').addEventListener('click', openReceiptModal);
   document.getElementById('btn-scan-add').addEventListener('click', () => openItemModal(null, true));
   document.getElementById('btn-add-item').addEventListener('click', () => openItemModal(null));
+  document.getElementById('receipt-photo-camera').addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) void handleReceiptFile(f);
+  });
+  document.getElementById('receipt-photo-gallery').addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) void handleReceiptFile(f);
+  });
+  document.getElementById('btn-apply-receipt').addEventListener('click', () => void applyReceiptItems());
 
   ['table', 'boxes', 'cards'].forEach((v) => {
     document.getElementById(`view-${v}`).addEventListener('click', () => {
