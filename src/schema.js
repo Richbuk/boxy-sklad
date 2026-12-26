@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 
 export const CATEGORIES = [
   { id: 'all', label: 'Všetko' },
@@ -12,6 +12,47 @@ export const CATEGORIES = [
 export const ITEM_CATEGORIES = CATEGORIES.filter((c) => c.id !== 'all');
 
 export const THREAD_PRESETS = ['M3', 'M4', 'M5', 'M6', 'M8', 'M10', 'M12', '3,5×', '4×', '5×', '6×', '8×'];
+
+export const LENGTH_PRESETS = [10, 16, 20, 25, 30, 35, 40, 50, 60, 80, 100, 120];
+
+export const QTY_PRESETS = [10, 25, 50, 100, 200, 500];
+
+export const ITEM_TEMPLATES = {
+  skrutka: [
+    { label: 'Do dreva PZ', name: 'Skrutka do dreva zápustná PZ', headType: 'Zápustná', driveType: 'PZ2', material: 'Oceľ', finish: 'Zinok žltý' },
+    { label: 'Do dreva TX', name: 'Skrutka do dreva zápustná TX', headType: 'Zápustná', driveType: 'TX20', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'DIN 933 (6-hran)', name: 'Skrutka šesťhranná plný závit', headType: 'Šesťhranná', driveType: 'Kľúč 10', standard: 'DIN 933', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'DIN 912 (Imbus)', name: 'Skrutka valcová s vnútorným šesťhranom', headType: 'Valcová', driveType: 'Imbus', standard: 'DIN 912', material: 'Nerez A2', finish: 'Bez úpravy' },
+    { label: 'Samorezná', name: 'Skrutka samorezná do kovu', headType: 'Polguľatá', driveType: 'PH2', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Sadrokartón', name: 'Skrutka do sadrokartónu', headType: 'Zápustná', driveType: 'PH2', material: 'Oceľ', finish: 'Fosfátovaná (sadrokartón)' }
+  ],
+  matica: [
+    { label: 'DIN 934 (6-hran)', name: 'Matica šesťhranná', standard: 'DIN 934', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'DIN 985 (Samoisť.)', name: 'Matica samoisťovacia s vložkou', standard: 'DIN 985', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Krídlová', name: 'Matica krídlová', standard: 'DIN 315', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Slepá (DIN 1587)', name: 'Matica slepá (klobúková)', standard: 'DIN 1587', material: 'Nerez A2', finish: 'Bez úpravy' },
+    { label: 'Spojovacia / predĺž.', name: 'Matica spojovacia predĺžená', standard: 'DIN 6334', material: 'Oceľ', finish: 'Zinok biely' }
+  ],
+  podlozka: [
+    { label: 'DIN 125 (Plochá)', name: 'Podložka plochá', standard: 'DIN 125', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'DIN 9021 (Široká)', name: 'Podložka karosárska široká', standard: 'DIN 9021', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'DIN 127 (Pérová)', name: 'Podložka pérová', standard: 'DIN 127', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Zúbkovaná', name: 'Podložka vejárová zúbkovaná', standard: 'DIN 6798', material: 'Oceľ', finish: 'Zinok biely' }
+  ],
+  hmozdinka: [
+    { label: 'Univerzálna', name: 'Hmoždinka univerzálna', material: 'Plast / Nylon' },
+    { label: 'Sadrokartón', name: 'Hmoždinka do sadrokartónu', material: 'Kov (duté steny)' },
+    { label: 'Natĺkacia', name: 'Hmoždinka natĺkacia', material: 'Plast / Nylon' },
+    { label: 'Rámová', name: 'Hmoždinka rámová predĺžená', material: 'Plast / Nylon' },
+    { label: 'Chemická kotva', name: 'Chemická kotva / sitko', material: 'Oceľ' }
+  ],
+  ine: [
+    { label: 'Závitová tyč', name: 'Závitová tyč DIN 975', standard: 'DIN 975', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Kliniec', name: 'Kliniec stavebný', material: 'Oceľ', finish: 'Bez úpravy' },
+    { label: 'Trhací nit', name: 'Trhací nit Al/oceľ', material: 'Hliník', finish: 'Bez úpravy' },
+    { label: 'Spona / objímka', name: 'Spona hadicová / káblová', material: 'Oceľ', finish: 'Zinok biely' }
+  ]
+};
 
 export const MATERIAL_SUGGESTIONS = [
   'Oceľ',

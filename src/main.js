@@ -20,7 +20,7 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.0.0';
+} from './firebase.js?v=1.1.0';
 import {
   APP_VERSION,
   CATEGORIES,
@@ -33,9 +33,12 @@ import {
   getCategoryLabel,
   HEAD_SUGGESTIONS,
   ITEM_CATEGORIES,
+  ITEM_TEMPLATES,
+  LENGTH_PRESETS,
   MATERIAL_SUGGESTIONS,
+  QTY_PRESETS,
   THREAD_PRESETS
-} from './schema.js?v=1.0.0';
+} from './schema.js?v=1.1.0';
 
 const PAGE_SIZE = 60;
 
@@ -659,6 +662,7 @@ async function openItemModal(item = null, triggerCamera = false) {
   updatePhotoPreview(state.currentPhoto, '');
   document.getElementById('ai-status').textContent = '';
   document.getElementById('btn-delete-item').classList.toggle('hidden', !item);
+  renderTemplatePresets(document.getElementById('field-category').value);
 
   openModal('modal-item');
   if (triggerCamera && !item) {
@@ -996,12 +1000,68 @@ function printTable() {
   window.print();
 }
 
+function renderTemplatePresets(category) {
+  const container = document.getElementById('template-presets');
+  if (!container) return;
+  const templates = ITEM_TEMPLATES[category] || [];
+  container.innerHTML = templates
+    .map(
+      (t, idx) => `<button type="button" class="preset-chip preset-chip-accent" data-tpl-idx="${idx}">${escapeHtml(t.label)}</button>`
+    )
+    .join('');
+
+  container.querySelectorAll('[data-tpl-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tpl = templates[Number(btn.dataset.tplIdx)];
+      if (!tpl) return;
+      if (tpl.name) document.getElementById('field-name').value = tpl.name;
+      if (tpl.headType !== undefined) document.getElementById('field-head').value = tpl.headType;
+      if (tpl.driveType !== undefined) document.getElementById('field-drive').value = tpl.driveType;
+      if (tpl.standard !== undefined) document.getElementById('field-standard').value = tpl.standard;
+      if (tpl.material !== undefined) document.getElementById('field-material').value = tpl.material;
+      if (tpl.finish !== undefined) document.getElementById('field-finish').value = tpl.finish;
+      showToast(`Šablóna „${tpl.label}“ aplikovaná.`);
+    });
+  });
+}
+
+function fillQuickChips(containerId, targetInputId, values, formatLabel = (v) => String(v)) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  container.innerHTML = values
+    .map(
+      (v) => `<button type="button" class="preset-chip" data-chip-val="${escapeHtml(v)}">${escapeHtml(formatLabel(v))}</button>`
+    )
+    .join('');
+  container.querySelectorAll('[data-chip-val]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const input = document.getElementById(targetInputId);
+      if (input) {
+        input.value = btn.dataset.chipVal;
+        input.focus();
+      }
+    });
+  });
+}
+
 function populateDatalists() {
   document.getElementById('field-category').innerHTML = ITEM_CATEGORIES.map((c) => `<option value="${c.id}">${escapeHtml(c.label)}</option>`).join('');
   document.getElementById('head-list').innerHTML = HEAD_SUGGESTIONS.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
   document.getElementById('drive-list').innerHTML = DRIVE_SUGGESTIONS.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
   document.getElementById('material-list').innerHTML = MATERIAL_SUGGESTIONS.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
   document.getElementById('finish-list').innerHTML = FINISH_SUGGESTIONS.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
+
+  fillQuickChips('thread-quick-chips', 'field-thread', THREAD_PRESETS);
+  fillQuickChips('length-quick-chips', 'field-length', LENGTH_PRESETS);
+  fillQuickChips('head-quick-chips', 'field-head', HEAD_SUGGESTIONS.slice(0, 5));
+  fillQuickChips('drive-quick-chips', 'field-drive', ['TX20', 'TX25', 'PZ2', 'PH2', 'Imbus', 'Kľúč 8', 'Kľúč 10', 'Kľúč 13', 'Kľúč 17']);
+  fillQuickChips('material-quick-chips', 'field-material', MATERIAL_SUGGESTIONS.slice(0, 5));
+  fillQuickChips('finish-quick-chips', 'field-finish', ['Zinok biely', 'Zinok žltý', 'Čiernená', 'Bez úpravy', 'Fosfátovaná (sadrokartón)'], (v) => v.replace(' (sadrokartón)', ''));
+  fillQuickChips('qty-quick-chips', 'field-qty', QTY_PRESETS);
+
+  document.getElementById('field-category').addEventListener('change', (e) => {
+    renderTemplatePresets(e.target.value);
+  });
 }
 
 function bindEvents() {

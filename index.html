@@ -136,7 +136,7 @@
 
     <footer class="app-footer no-print">
       <span>BoxySklad — evidencia spojovacieho materiálu</span>
-      <span class="dim-num">v1.0.0</span>
+      <span class="dim-num">v1.1.0</span>
     </footer>
   </div>
 
@@ -184,10 +184,17 @@
           </div>
         </div>
 
+        <!-- Quick predefined templates for the selected category -->
+        <div class="preset-box">
+          <div class="preset-label">Rýchle preddefinované šablóny (1 ťuknutie vyplní názov, normu a parametre)</div>
+          <div id="template-presets" class="preset-row"></div>
+        </div>
+
         <div class="grid-3">
           <div class="field">
             <label for="field-thread">Závit / označenie</label>
             <input id="field-thread" type="text" maxlength="40" placeholder="napr. M6, 4×40, 8×50" class="input mono" />
+            <div id="thread-quick-chips" class="preset-row-inline"></div>
           </div>
           <div class="field">
             <label for="field-diameter">Priemer (mm)</label>
@@ -196,6 +203,7 @@
           <div class="field">
             <label for="field-length">Dĺžka (mm)</label>
             <input id="field-length" type="number" min="0" max="2000" step="any" placeholder="napr. 40" class="input dim-num" />
+            <div id="length-quick-chips" class="preset-row-inline"></div>
           </div>
         </div>
 
@@ -204,11 +212,13 @@
             <label for="field-head">Typ hlavy / tvar</label>
             <input id="field-head" type="text" list="head-list" maxlength="60" placeholder="napr. Zápustná" class="input" />
             <datalist id="head-list"></datalist>
+            <div id="head-quick-chips" class="preset-row-inline"></div>
           </div>
           <div class="field">
             <label for="field-drive">Drážka / kľúč</label>
             <input id="field-drive" type="text" list="drive-list" maxlength="40" placeholder="napr. TX20, PZ2, Kľúč 10" class="input" />
             <datalist id="drive-list"></datalist>
+            <div id="drive-quick-chips" class="preset-row-inline"></div>
           </div>
           <div class="field">
             <label for="field-standard">Norma (DIN / ISO)</label>
@@ -221,11 +231,13 @@
             <label for="field-material">Materiál</label>
             <input id="field-material" type="text" list="material-list" maxlength="60" placeholder="napr. Nerez A2, Oceľ" class="input" />
             <datalist id="material-list"></datalist>
+            <div id="material-quick-chips" class="preset-row-inline"></div>
           </div>
           <div class="field">
             <label for="field-finish">Povrchová úprava</label>
             <input id="field-finish" type="text" list="finish-list" maxlength="60" placeholder="napr. Zinok biely" class="input" />
             <datalist id="finish-list"></datalist>
+            <div id="finish-quick-chips" class="preset-row-inline"></div>
           </div>
         </div>
 
@@ -237,6 +249,7 @@
           <div class="field">
             <label for="field-qty">Počet (ks) *</label>
             <input id="field-qty" type="number" min="0" max="100000" step="1" required value="0" class="input dim-num" />
+            <div id="qty-quick-chips" class="preset-row-inline"></div>
           </div>
           <div class="field">
             <label for="field-min-qty">Upozorniť pod (ks)</label>
@@ -324,6 +337,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <div id="print-sheet" class="print-only" aria-hidden="true"></div>
 
-  <script type="module" src="/src/main.js?v=1.0.0"></script>
+  <script type="module" src="/src/main.js?v=1.1.0"></script>
 </body>
 </html>
