@@ -224,7 +224,7 @@ async function handleIdentify(req, res) {
   }
 
   const rawBase64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 
   try {
     const apiRes = await fetch(
