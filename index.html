@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>BoxySklad — Skrutky, matice, podložky a hmoždinky</title>
+  <meta name="description" content="Evidencia skrutiek, matíc, podložiek a hmoždiniek v označených boxoch s rozpoznávaním z fotografie." />
+  <meta name="theme-color" content="#1d4ed8" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="BoxySklad" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="stylesheet" href="/src/style.css?v=1.0.0" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand-wrap">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+            <polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"/>
+            <circle cx="12" cy="12" r="3.5"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>BoxySklad</h1>
+          <div class="brand-subrow">
+            <select id="storage-switcher" class="storage-select hidden" aria-label="Vybrať sklad"></select>
+            <span class="subtitle">Skrutky, matice, podložky a hmoždinky</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-actions no-print">
+        <button id="btn-boxes" type="button" class="btn btn-secondary" title="Spravovať označené boxy">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+          <span class="hide-sm">Boxy</span>
+        </button>
+        <button id="btn-share" type="button" class="btn btn-secondary" title="Zdieľať sklad">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span class="hide-sm">Zdieľať</span>
+        </button>
+        <button id="btn-export" type="button" class="btn btn-secondary" title="Záloha, obnova a export">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span class="hide-sm">Záloha</span>
+        </button>
+        <button id="btn-auth" type="button" class="btn btn-secondary">
+          <span id="btn-auth-label">Prihlásiť cez Google</span>
+        </button>
+        <button id="btn-scan-add" type="button" class="btn btn-secondary" title="Rozpoznať položku z fotky">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+          <span class="hide-sm">Z fotky</span>
+        </button>
+        <button id="btn-add-item" type="button" class="btn btn-primary">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>Pridať</span>
+        </button>
+      </div>
+    </header>
+
+    <div id="banner-area" class="banner-area no-print"></div>
+
+    <!-- Stats -->
+    <section class="stats-grid" aria-label="Prehľad skladu">
+      <div class="stat-card">
+        <div class="stat-label">Položiek v evidencii</div>
+        <div id="stat-entries" class="stat-value dim-num">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Spolu kusov</div>
+        <div id="stat-pieces" class="stat-value dim-num">0 ks</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Označených boxov</div>
+        <div id="stat-boxes" class="stat-value dim-num">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Dochádza (pod minimom)</div>
+        <div id="stat-low" class="stat-value dim-num stat-warn">0</div>
+      </div>
+    </section>
+
+    <!-- Search & Filters -->
+    <section class="panel no-print" aria-label="Vyhľadávanie a filtre">
+      <div class="search-row">
+        <div class="search-input-wrap">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="search-icon"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="search-input" type="search" class="input search-input" placeholder="Hľadať (napr. M6, 4x40, DIN 933, nerez, TX20, box A1)..." />
+        </div>
+        <div class="search-controls">
+          <button id="btn-toggle-filters" type="button" class="btn btn-secondary">Filtre</button>
+          <div class="segmented" role="tablist" aria-label="Zobrazenie">
+            <button id="view-table" type="button" role="tab" aria-selected="true" class="seg-btn active">Tabuľka</button>
+            <button id="view-boxes" type="button" role="tab" aria-selected="false" class="seg-btn">Boxy</button>
+            <button id="view-cards" type="button" role="tab" aria-selected="false" class="seg-btn">Karty</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="category-pills" class="pill-strip" aria-label="Druh materiálu"></div>
+      <div id="thread-pills" class="pill-strip" aria-label="Rýchly filter závitu / priemeru"></div>
+
+      <div id="advanced-filters" class="filter-grid hidden">
+        <div class="field">
+          <label for="filter-box">Označený box</label>
+          <select id="filter-box" class="input"></select>
+        </div>
+        <div class="field">
+          <label for="filter-material">Materiál</label>
+          <select id="filter-material" class="input"></select>
+        </div>
+        <div class="field">
+          <label for="filter-sort">Zoradiť</label>
+          <select id="filter-sort" class="input">
+            <option value="box">Podľa boxu (A–Z)</option>
+            <option value="name">Podľa názvu (A–Z)</option>
+            <option value="updated">Naposledy upravené</option>
+            <option value="qty-asc">Najmenej kusov</option>
+            <option value="qty-desc">Najviac kusov</option>
+          </select>
+        </div>
+        <div class="field" style="justify-content:end">
+          <button id="btn-reset-filters" type="button" class="btn btn-secondary">Vynulovať filtre</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="results-bar">
+      <div id="results-summary">Pripravené</div>
+      <div id="sync-status" class="sync-status"></div>
+    </div>
+
+    <main id="content-area"></main>
+
+    <footer class="app-footer no-print">
+      <span>BoxySklad — evidencia spojovacieho materiálu</span>
+      <span class="dim-num">v1.0.0</span>
+    </footer>
+  </div>
+
+  <!-- MODAL: Add / Edit Fastener -->
+  <div id="modal-item" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-item-title">
+    <div class="modal-sheet modal-lg">
+      <div class="modal-header">
+        <h2 id="modal-item-title">Pridať položku</h2>
+        <button type="button" data-close-modal="modal-item" class="icon-btn" aria-label="Zavrieť">✕</button>
+      </div>
+      <form id="item-form" class="modal-body form-stack">
+        <input type="hidden" id="field-id" />
+
+        <!-- AI Photo Recognition -->
+        <div class="ai-scan-box">
+          <div class="ai-scan-head">
+            <span>Rozpoznávanie z fotografie (AI)</span>
+            <span id="ai-status" class="subtitle"></span>
+          </div>
+          <div class="ai-scan-actions">
+            <label class="btn btn-secondary btn-sm">
+              <span>Odfotiť a rozpoznať</span>
+              <input id="field-photo-camera" type="file" accept="image/*" capture="environment" class="hidden" />
+            </label>
+            <label class="btn btn-secondary btn-sm">
+              <span>Vybrať z galérie</span>
+              <input id="field-photo-gallery" type="file" accept="image/*" class="hidden" />
+            </label>
+            <button id="btn-clear-photo" type="button" class="btn btn-secondary btn-sm hidden">Odstrániť fotku</button>
+          </div>
+          <div id="photo-preview-wrap" class="photo-preview-row hidden">
+            <img id="photo-preview-img" src="" alt="Náhľad položky" class="photo-preview-img" />
+            <p id="ai-result-note" class="ai-result-note"></p>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="field-category">Druh *</label>
+            <select id="field-category" required class="input"></select>
+          </div>
+          <div class="field">
+            <label for="field-name">Názov / popis *</label>
+            <input id="field-name" type="text" required maxlength="120" placeholder="napr. Skrutka do dreva zápustná, Matica samoisťovacia" class="input" />
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="field">
+            <label for="field-thread">Závit / označenie</label>
+            <input id="field-thread" type="text" maxlength="40" placeholder="napr. M6, 4×40, 8×50" class="input mono" />
+          </div>
+          <div class="field">
+            <label for="field-diameter">Priemer (mm)</label>
+            <input id="field-diameter" type="number" min="0" max="500" step="any" placeholder="napr. 6" class="input dim-num" />
+          </div>
+          <div class="field">
+            <label for="field-length">Dĺžka (mm)</label>
+            <input id="field-length" type="number" min="0" max="2000" step="any" placeholder="napr. 40" class="input dim-num" />
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="field">
+            <label for="field-head">Typ hlavy / tvar</label>
+            <input id="field-head" type="text" list="head-list" maxlength="60" placeholder="napr. Zápustná" class="input" />
+            <datalist id="head-list"></datalist>
+          </div>
+          <div class="field">
+            <label for="field-drive">Drážka / kľúč</label>
+            <input id="field-drive" type="text" list="drive-list" maxlength="40" placeholder="napr. TX20, PZ2, Kľúč 10" class="input" />
+            <datalist id="drive-list"></datalist>
+          </div>
+          <div class="field">
+            <label for="field-standard">Norma (DIN / ISO)</label>
+            <input id="field-standard" type="text" maxlength="40" placeholder="napr. DIN 933, DIN 125" class="input mono" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="field-material">Materiál</label>
+            <input id="field-material" type="text" list="material-list" maxlength="60" placeholder="napr. Nerez A2, Oceľ" class="input" />
+            <datalist id="material-list"></datalist>
+          </div>
+          <div class="field">
+            <label for="field-finish">Povrchová úprava</label>
+            <input id="field-finish" type="text" list="finish-list" maxlength="60" placeholder="napr. Zinok biely" class="input" />
+            <datalist id="finish-list"></datalist>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="field">
+            <label for="field-box">Označený box *</label>
+            <select id="field-box" class="input"></select>
+          </div>
+          <div class="field">
+            <label for="field-qty">Počet (ks) *</label>
+            <input id="field-qty" type="number" min="0" max="100000" step="1" required value="0" class="input dim-num" />
+          </div>
+          <div class="field">
+            <label for="field-min-qty">Upozorniť pod (ks)</label>
+            <input id="field-min-qty" type="number" min="0" max="100000" step="1" value="10" class="input dim-num" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="field-notes">Poznámka</label>
+          <textarea id="field-notes" rows="2" maxlength="500" placeholder="napr. kupované v Hornbachu, vhodné na exteriér..." class="input"></textarea>
+        </div>
+
+        <div class="modal-footer">
+          <button id="btn-delete-item" type="button" class="btn btn-danger hidden" style="margin-right:auto">Zmazať</button>
+          <button type="button" data-close-modal="modal-item" class="btn btn-secondary">Zrušiť</button>
+          <button type="submit" class="btn btn-primary">Uložiť</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Boxes Manager -->
+  <div id="modal-boxes" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="boxes-modal-title">
+    <div class="modal-sheet modal-md">
+      <div class="modal-header">
+        <h2 id="boxes-modal-title">Označené boxy</h2>
+        <button type="button" data-close-modal="modal-boxes" class="icon-btn" aria-label="Zavrieť">✕</button>
+      </div>
+      <div class="modal-body form-stack">
+        <form id="box-form" class="form-stack">
+          <div class="grid-3">
+            <div class="field">
+              <label for="box-code">Kód / štítok *</label>
+              <input id="box-code" type="text" required maxlength="30" placeholder="napr. A1" class="input mono" />
+            </div>
+            <div class="field">
+              <label for="box-name">Názov boxu *</label>
+              <input id="box-name" type="text" required maxlength="100" placeholder="napr. Metrické M6" class="input" />
+            </div>
+            <div class="field">
+              <label for="box-zone">Polica / zóna</label>
+              <input id="box-zone" type="text" maxlength="100" placeholder="napr. Regál 1" class="input" />
+            </div>
+          </div>
+          <div class="inline-action">
+            <input id="box-color" type="color" value="#1d4ed8" aria-label="Farba štítku" style="width:44px;height:38px;border:1px solid var(--border);border-radius:8px;background:var(--bg);cursor:pointer" />
+            <button type="submit" class="btn btn-primary" style="flex:1">Pridať nový box</button>
+          </div>
+        </form>
+        <div id="boxes-list" class="list-stack"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Share -->
+  <div id="modal-share" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
+    <div class="modal-sheet modal-md">
+      <div class="modal-header">
+        <h2 id="share-modal-title">Zdieľanie skladu</h2>
+        <button type="button" data-close-modal="modal-share" class="icon-btn" aria-label="Zavrieť">✕</button>
+      </div>
+      <div id="share-body" class="modal-body form-stack"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Backup / Export -->
+  <div id="modal-export" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+    <div class="modal-sheet modal-sm">
+      <div class="modal-header">
+        <h2 id="export-modal-title">Záloha a export dát</h2>
+        <button type="button" data-close-modal="modal-export" class="icon-btn" aria-label="Zavrieť">✕</button>
+      </div>
+      <div class="modal-body form-stack">
+        <p class="helper-text">Ulož si kompletnú zálohu všetkých boxov a položiek alebo exportuj tabuľku do Excelu (CSV).</p>
+        <button id="btn-export-json" type="button" class="btn btn-primary btn-full">Stiahnuť zálohu (.json)</button>
+        <label class="btn btn-secondary btn-full" style="cursor:pointer">
+          <span>Obnoviť zo zálohy (.json)</span>
+          <input id="input-import-json" type="file" accept=".json,application/json" class="hidden" />
+        </label>
+        <button id="btn-export-csv" type="button" class="btn btn-secondary btn-full">Exportovať tabuľku (.csv)</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <div id="print-sheet" class="print-only" aria-hidden="true"></div>
+
+  <script type="module" src="/src/main.js?v=1.0.0"></script>
+</body>
+</html>

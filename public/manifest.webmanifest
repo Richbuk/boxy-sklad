@@ -1,0 +1,17 @@
+{
+  "name": "BoxySklad — Skrutky, matice, podložky a hmoždinky",
+  "short_name": "BoxySklad",
+  "description": "Evidencia spojovacieho materiálu v označených boxoch s AI rozpoznávaním z fotografie.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f5f7",
+  "theme_color": "#1d4ed8",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

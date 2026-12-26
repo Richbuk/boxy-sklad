@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "boxy-sklad-2026",
+    "production": "boxy-sklad-2026"
+  }
+}

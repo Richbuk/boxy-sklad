@@ -1,0 +1,132 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email is string &&
+        request.auth.token.email.size() > 0;
+    }
+
+    function emailLower() {
+      return hasVerifiedEmail() ? request.auth.token.email.lower() : '';
+    }
+
+    function isStorageOwner(storageData) {
+      return isSignedIn() && storageData.ownerId == request.auth.uid;
+    }
+
+    function isStorageMember(storageData) {
+      return isSignedIn() && (
+        storageData.ownerId == request.auth.uid ||
+        (hasVerifiedEmail() &&
+          storageData.get('sharedEmails', []) is list &&
+          emailLower() in storageData.get('sharedEmails', []))
+      );
+    }
+
+    function canAccessStorage(storageId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/storages/$(storageId)) &&
+        isStorageMember(get(/databases/$(database)/documents/storages/$(storageId)).data);
+    }
+
+    function validStorage(data) {
+      return data.keys().hasAll(['name', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'ownerId', 'ownerEmail', 'sharedEmails', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        (!('ownerEmail' in data) || (data.ownerEmail is string && data.ownerEmail.size() <= 120)) &&
+        (!('sharedEmails' in data) || (data.sharedEmails is list && data.sharedEmails.size() <= 20)) &&
+        data.createdAt is number &&
+        data.updatedAt is number;
+    }
+
+    function validBox(data) {
+      return data.keys().hasAll(['code', 'name', 'createdByUid', 'createdAt']) &&
+        data.keys().hasOnly(['code', 'name', 'zone', 'color', 'notes', 'createdByUid', 'createdAt']) &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 30 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        (!('zone' in data) || (data.zone is string && data.zone.size() <= 100)) &&
+        (!('color' in data) || (data.color is string && data.color.size() <= 20)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.createdByUid is string &&
+        data.createdAt is number;
+    }
+
+    function validItem(data) {
+      return data.keys().hasAll(['category', 'name', 'qty', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'category', 'name', 'threadSize', 'diameterMm', 'lengthMm',
+          'headType', 'driveType', 'material', 'finish', 'standard',
+          'qty', 'minQty', 'boxId', 'boxCode', 'notes', 'photo',
+          'createdByUid', 'updatedByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.category in ['skrutka', 'matica', 'podlozka', 'hmozdinka', 'ine'] &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (!('threadSize' in data) || (data.threadSize is string && data.threadSize.size() <= 40)) &&
+        (!('diameterMm' in data) || data.diameterMm == null || (data.diameterMm is number && data.diameterMm >= 0 && data.diameterMm <= 500)) &&
+        (!('lengthMm' in data) || data.lengthMm == null || (data.lengthMm is number && data.lengthMm >= 0 && data.lengthMm <= 2000)) &&
+        (!('headType' in data) || (data.headType is string && data.headType.size() <= 60)) &&
+        (!('driveType' in data) || (data.driveType is string && data.driveType.size() <= 40)) &&
+        (!('material' in data) || (data.material is string && data.material.size() <= 60)) &&
+        (!('finish' in data) || (data.finish is string && data.finish.size() <= 60)) &&
+        (!('standard' in data) || (data.standard is string && data.standard.size() <= 40)) &&
+        data.qty is number && data.qty >= 0 && data.qty <= 100000 &&
+        (!('minQty' in data) || (data.minQty is number && data.minQty >= 0 && data.minQty <= 100000)) &&
+        (!('boxId' in data) || (data.boxId is string && data.boxId.size() <= 128)) &&
+        (!('boxCode' in data) || (data.boxCode is string && data.boxCode.size() <= 40)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        (!('photo' in data) || (data.photo is string && data.photo.size() <= 250000)) &&
+        data.createdByUid is string &&
+        (!('updatedByEmail' in data) || (
+          data.updatedByEmail is string &&
+          data.updatedByEmail.size() <= 120 &&
+          (data.updatedByEmail == '' || (hasVerifiedEmail() && data.updatedByEmail.lower() == emailLower()))
+        )) &&
+        data.createdAt is number &&
+        data.updatedAt is number;
+    }
+
+    match /storages/{storageId} {
+      allow read: if isStorageMember(resource.data);
+      allow create: if isSignedIn() &&
+        validStorage(request.resource.data) &&
+        request.resource.data.ownerId == request.auth.uid;
+      allow update: if isStorageOwner(resource.data) &&
+        validStorage(request.resource.data) &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isStorageOwner(resource.data);
+
+      match /boxes/{boxId} {
+        allow read: if canAccessStorage(storageId);
+        allow create: if canAccessStorage(storageId) &&
+          validBox(request.resource.data) &&
+          request.resource.data.createdByUid == request.auth.uid;
+        allow update: if canAccessStorage(storageId) &&
+          validBox(request.resource.data) &&
+          request.resource.data.createdByUid == resource.data.createdByUid &&
+          request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if canAccessStorage(storageId);
+      }
+
+      match /items/{itemId} {
+        allow read: if canAccessStorage(storageId);
+        allow create: if canAccessStorage(storageId) &&
+          validItem(request.resource.data) &&
+          request.resource.data.createdByUid == request.auth.uid;
+        allow update: if canAccessStorage(storageId) &&
+          validItem(request.resource.data) &&
+          request.resource.data.createdByUid == resource.data.createdByUid &&
+          request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if canAccessStorage(storageId);
+      }
+    }
+  }
+}

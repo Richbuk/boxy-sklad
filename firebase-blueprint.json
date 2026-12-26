@@ -1,0 +1,63 @@
+{
+  "entities": {
+    "Storage": {
+      "description": "Shared fastener storage space containing labeled boxes and fastener records.",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "ownerId": { "type": "string" },
+        "ownerEmail": { "type": "string" },
+        "sharedEmails": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["name", "ownerId", "createdAt", "updatedAt"]
+    },
+    "Box": {
+      "description": "Labeled organizer box inside a storage space (e.g. A1, B3, M6-nerez).",
+      "properties": {
+        "code": { "type": "string", "maxLength": 30 },
+        "name": { "type": "string", "maxLength": 100 },
+        "zone": { "type": "string", "maxLength": 100 },
+        "color": { "type": "string", "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["code", "name", "createdByUid", "createdAt"]
+    },
+    "Fastener": {
+      "description": "Screw, nut, washer, wall plug, or other fastener stored inside a labeled box.",
+      "properties": {
+        "category": { "type": "string", "enum": ["skrutka", "matica", "podlozka", "hmozdinka", "ine"] },
+        "name": { "type": "string", "maxLength": 120 },
+        "threadSize": { "type": "string", "maxLength": 40 },
+        "diameterMm": { "type": "number" },
+        "lengthMm": { "type": "number" },
+        "headType": { "type": "string", "maxLength": 60 },
+        "driveType": { "type": "string", "maxLength": 40 },
+        "material": { "type": "string", "maxLength": 60 },
+        "finish": { "type": "string", "maxLength": 60 },
+        "standard": { "type": "string", "maxLength": 40 },
+        "qty": { "type": "number" },
+        "minQty": { "type": "number" },
+        "boxId": { "type": "string", "maxLength": 128 },
+        "boxCode": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "photo": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "updatedByEmail": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["category", "name", "qty", "createdByUid", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "database": "boxy-sklad-db",
+    "collections": [
+      { "path": "/storages/{storageId}", "entity": "Storage" },
+      { "path": "/storages/{storageId}/boxes/{boxId}", "entity": "Box" },
+      { "path": "/storages/{storageId}/items/{itemId}", "entity": "Fastener" }
+    ]
+  }
+}
