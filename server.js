@@ -164,24 +164,221 @@ function sendJson(res, status, data) {
   res.end(body);
 }
 
-const IDENTIFY_PROMPT = `Si expert na spojovací materiál (skrutky, matice, podložky, hmoždinky, kotvy, klince, závitové tyče, nity).
-Analyzuj fotografiu a vráť VÝHRADNE platný JSON podľa schémy:
-{
-  "category": "skrutka" | "matica" | "podlozka" | "hmozdinka" | "ine",
-  "name": "stručný slovenský názov (napr. Skrutka do dreva zápustná PZ, Matica samoisťovacia, Hmoždinka univerzálna)",
-  "threadSize": "napr. M6, M8, 4x40, 6x30, 8x50 alebo prázdny reťazec",
-  "diameterMm": číslo alebo null,
-  "lengthMm": číslo alebo null,
-  "headType": "napr. Šesťhranná, Zápustná, Polguľatá, Valcová, alebo prázdny reťazec",
-  "driveType": "napr. TX20, PZ2, PH2, Imbus, Plochý, Kľúč 10, alebo prázdny reťazec",
-  "material": "napr. Oceľ, Nerez A2, Mosadz, Plast/Nylon, alebo prázdny reťazec",
-  "finish": "napr. Zinok biely, Zinok žltý, Čiernená, Bez úpravy, alebo prázdny reťazec",
-  "standard": "napr. DIN 933, DIN 934, DIN 125, DIN 985, alebo prázdny reťazec",
-  "estimatedCount": celé číslo (odhad počtu kusov na fotke, min 1),
-  "confidence": "high" | "medium" | "low",
-  "notes": "krátka praktická poznámka po slovensky (tip na overenie rozmeru, použitie)"
+// Adaptive 90s cooldown for temporarily congested models (503 / timeout / 429)
+const modelCooldownUntil = new Map();
+const COOLDOWN_MS = 90_000;
+
+function buildModelChain() {
+  const primary = (process.env.GEMINI_MODEL || 'gemini-3.8-flash').trim();
+  const chain = [primary, 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+  return Array.from(new Set(chain.filter(Boolean)));
 }
-Nevymýšľaj si presný rozmer, ak na fotke nie je vidieť mierka/obal — vtedy daj confidence "low" alebo "medium" a uveď to v notes.`;
+
+function supportsZeroThinking(model) {
+  if (/lite|omni|gemma/i.test(model)) return false;
+  return /^gemini-(2\.5|3|flash)/i.test(model);
+}
+
+function cleanJsonText(raw) {
+  const trimmed = String(raw || '').trim();
+  if (trimmed.startsWith('```')) {
+    return trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  }
+  return trimmed;
+}
+
+async function callGeminiVision({
+  apiKey,
+  prompt,
+  mimeType,
+  rawBase64,
+  responseSchema,
+  temperature = 0.1,
+  timeoutMs = 6500
+}) {
+  const now = Date.now();
+  const fullChain = buildModelChain();
+  const healthy = fullChain.filter((m) => (modelCooldownUntil.get(m) || 0) <= now);
+  const candidates = healthy.length > 0 ? healthy : ['gemini-3.5-flash-lite', fullChain[0]];
+  let lastError = 'AI služba je dočasne vyťažená.';
+
+  for (let i = 0; i < candidates.length; i++) {
+    const model = candidates[i];
+    const isLast = i === candidates.length - 1;
+    const attemptTimeout = isLast ? Math.max(timeoutMs, 10_000) : timeoutMs;
+    const useZeroThinking = supportsZeroThinking(model);
+
+    const makeBody = (withThinking) =>
+      JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { text: prompt },
+              { inline_data: { mime_type: mimeType, data: rawBase64 } }
+            ]
+          }
+        ],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          ...(responseSchema ? { responseSchema } : {}),
+          temperature,
+          maxOutputTokens: 1024,
+          ...(withThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {})
+        }
+      });
+
+    const t0 = Date.now();
+    try {
+      let apiRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(attemptTimeout),
+          body: makeBody(useZeroThinking)
+        }
+      );
+
+      // If a model rejects thinkingConfig with 400, immediately retry without thinkingConfig
+      if (apiRes.status === 400 && useZeroThinking) {
+        apiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(attemptTimeout),
+            body: makeBody(false)
+          }
+        );
+      }
+
+      const apiJson = await apiRes.json();
+      if (!apiRes.ok) {
+        const msg = apiJson?.error?.message || `HTTP ${apiRes.status}`;
+        lastError = msg;
+        if (apiRes.status === 503 || apiRes.status === 429 || apiRes.status >= 500) {
+          modelCooldownUntil.set(model, Date.now() + COOLDOWN_MS);
+          continue;
+        }
+        if (!isLast) continue;
+        throw new Error(msg);
+      }
+
+      const parts = apiJson?.candidates?.[0]?.content?.parts || [];
+      const textPart = parts.find((p) => typeof p?.text === 'string' && !p.thought) || parts[0];
+      const text = cleanJsonText(textPart?.text || '');
+      if (!text) {
+        lastError = 'AI nevrátila rozpoznaný výsledok.';
+        continue;
+      }
+
+      const parsed = JSON.parse(text);
+      return {
+        parsed,
+        modelUsed: model,
+        elapsedMs: Date.now() - t0
+      };
+    } catch (err) {
+      const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError' || /timeout|aborted/i.test(err?.message || '');
+      if (isTimeout) {
+        modelCooldownUntil.set(model, Date.now() + COOLDOWN_MS);
+        lastError = `Model ${model} neodpovedal včas`;
+        continue;
+      }
+      lastError = err instanceof Error ? err.message : 'neznáma chyba';
+      if (!isLast) continue;
+    }
+  }
+
+  throw new Error(lastError);
+}
+
+const IDENTIFY_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    category: {
+      type: 'STRING',
+      enum: ['skrutka', 'matica', 'podlozka', 'hmozdinka', 'ine']
+    },
+    name: { type: 'STRING' },
+    threadSize: { type: 'STRING' },
+    diameterMm: { type: 'NUMBER' },
+    lengthMm: { type: 'NUMBER' },
+    headType: { type: 'STRING' },
+    driveType: { type: 'STRING' },
+    material: { type: 'STRING' },
+    finish: { type: 'STRING' },
+    standard: { type: 'STRING' },
+    estimatedCount: { type: 'INTEGER' },
+    confidence: { type: 'STRING', enum: ['high', 'medium', 'low'] },
+    suggestedBoxCode: { type: 'STRING' },
+    notes: { type: 'STRING' }
+  },
+  required: [
+    'category',
+    'name',
+    'threadSize',
+    'diameterMm',
+    'lengthMm',
+    'headType',
+    'driveType',
+    'material',
+    'finish',
+    'standard',
+    'estimatedCount',
+    'confidence',
+    'suggestedBoxCode',
+    'notes'
+  ]
+};
+
+const IDENTIFY_PROMPT = `Si špecialista na spojovací materiál (skrutky, vruty, matice, podložky, hmoždinky, kotvy, klince, závitové tyče, nity).
+Analyzuj fotografiu a urč presné parametre položky pre dielenský katalóg.
+
+PRAVIDLÁ PRESNÉHO ROZPOZNÁVANIA:
+1. ŠTÍTKY A RAZBA MAJÚ PREDNOSŤ: Ak je na fotke krabička, sáčok, štítok alebo razba na hlave (napr. "8.8", "10.9", "A2-70", "A4", "SPAX", "Fischer", "4,5x50", "M8x30", "TX20", "PZ2", "DIN 933", počet kusov "100 ks"), prečítaj presné hodnoty zo štítku/razby a daj confidence="high".
+2. ROZLÍŠENIE DRÁŽKY A HLAVY:
+   - Kríž s 4 malými pomocnými ryskami medzi ramenami = "PZ2" (alebo PZ1/PZ3), čistý kríž bez rysiek = "PH2".
+   - 6-cípa hviezda = "TX15" / "TX20" / "TX25" / "TX30".
+   - Vnútorný 6-hran = "Imbus". Vonkajšia 6-hranná hlava/matica = "Kľúč 8" / "Kľúč 10" / "Kľúč 13" / "Kľúč 17" (pre M5=Kľúč 8, M6=Kľúč 10, M8=Kľúč 13, M10=Kľúč 17).
+   - Tvar hlavy používaj z názvov: "Zápustná", "Šesťhranná", "Polguľatá", "Valcová", "Taniérova", "Šošovková", "Bez hlavy (červík)" alebo "".
+3. ZÁVIT, MATERIÁL A POVRCH:
+   - Jemný rovnomerný závit s plochým koncom = metrický ("M3", "M4", "M5", "M6", "M8", "M10", "M12").
+   - Hrubý ostrý závit so špicou = vrut/skrutka do dreva alebo univerzálna ("3,5×35", "4×40", "5×60" — použi znak ×).
+   - Matná strieborno-sivá alebo razba A2/A4 -> material="Nerez A2" (alebo "Nerez A4"), finish="Bez úpravy".
+   - Lesklá modrasto-strieborná -> material="Oceľ", finish="Zinok biely". Zlatistá -> material="Oceľ", finish="Zinok žltý".
+   - Matná čierna trúbková hlava s ostrým závitom -> skrutka do sadrokartónu, material="Oceľ", finish="Fosfátovaná (sadrokartón)".
+   - Plastová hmoždinka (sivá/červená/žltá) -> category="hmozdinka", material="Plast / Nylon".
+4. MIERKA V ZÁBERE: Ak je v zábere pravítko, posuvné meradlo, 5 mm štvorčekový papier alebo eurová minca (1 € = 23,25 mm, 2 € = 25,75 mm, 50c = 24,25 mm, 10c = 19,75 mm), prepočítaj podľa nej diameterMm a lengthMm. Ak mierka ani štítok chýba a rozmer len odhaduješ, nastav confidence="medium" alebo "low" (ak rozmer vôbec nevieš, daj diameterMm=0 a lengthMm=0) a spomeň to v notes.
+5. POČET KUSOV: Spočítaj viditeľné kusy na fotke (alebo číslo z balenia na štítku) do estimatedCount (min 1).`;
+
+function normalizeDimensions(threadSizeRaw, diameterRaw, lengthRaw) {
+  let threadSize = String(threadSizeRaw || '')
+    .trim()
+    .replace(/\s*[xX*×]\s*/g, '×')
+    .replace(/^m(\d)/, 'M$1')
+    .slice(0, 40);
+
+  let diameterMm = Number(diameterRaw);
+  diameterMm = Number.isFinite(diameterMm) && diameterMm > 0 && diameterMm <= 500 ? Math.round(diameterMm * 100) / 100 : null;
+
+  let lengthMm = Number(lengthRaw);
+  lengthMm = Number.isFinite(lengthMm) && lengthMm > 0 && lengthMm <= 2000 ? Math.round(lengthMm * 10) / 10 : null;
+
+  if (threadSize) {
+    const m = threadSize.match(/^M?(\d+(?:[.,]\d+)?)(?:×(\d+(?:[.,]\d+)?))?$/i);
+    if (m) {
+      const d = Number(m[1].replace(',', '.'));
+      const l = m[2] ? Number(m[2].replace(',', '.')) : null;
+      if (!diameterMm && Number.isFinite(d) && d > 0) diameterMm = d;
+      if (!lengthMm && l && Number.isFinite(l) && l > 0) lengthMm = l;
+    }
+  } else if (diameterMm && lengthMm) {
+    threadSize = `${String(diameterMm).replace('.', ',')}×${lengthMm}`;
+  }
+
+  return { threadSize, diameterMm, lengthMm };
+}
 
 async function handleIdentify(req, res) {
   const uid = await verifyFirebaseIdToken(req.headers.authorization);
@@ -223,61 +420,60 @@ async function handleIdentify(req, res) {
     return;
   }
 
+  const hint = typeof body?.hint === 'string' ? body.hint.trim().slice(0, 140) : '';
+  const boxes = Array.isArray(body?.boxes)
+    ? body.boxes
+        .slice(0, 60)
+        .map((b) => ({
+          code: String(b?.code || '').trim().slice(0, 30),
+          name: String(b?.name || '').trim().slice(0, 80)
+        }))
+        .filter((b) => b.code)
+    : [];
+
+  let dynamicPrompt = IDENTIFY_PROMPT;
+  if (boxes.length > 0) {
+    const boxesLine = boxes.map((b) => `${b.code} (${b.name})`).join(', ');
+    dynamicPrompt += `\n\nEXISTUJÚCE BOXY V SKLADE: ${boxesLine}.\nAk sa položka hodí do niektorého z týchto boxov (alebo je kód boxu viditeľný na fotke), vyplň jeho presný kód do suggestedBoxCode, inak daj "".`;
+  } else {
+    dynamicPrompt += `\nPole suggestedBoxCode nechaj "".`;
+  }
+  if (hint) {
+    dynamicPrompt += `\nDOPLŇUJÚCA NÁPOVEDA OD POUŽÍVATEĽA: "${hint}". Zohľadni ju pri určení rozmeru alebo typu.`;
+  }
+
   const rawBase64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
-  const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 
   try {
-    const apiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: IDENTIFY_PROMPT },
-                { inline_data: { mime_type: mimeType, data: rawBase64 } }
-              ]
-            }
-          ],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.2
-          }
-        })
-      }
-    );
+    const { parsed, modelUsed, elapsedMs } = await callGeminiVision({
+      apiKey,
+      prompt: dynamicPrompt,
+      mimeType,
+      rawBase64,
+      responseSchema: IDENTIFY_SCHEMA,
+      temperature: 0.1,
+      timeoutMs: 6500
+    });
 
-    const apiJson = await apiRes.json();
-    if (!apiRes.ok) {
-      const msg = apiJson?.error?.message || 'Chyba AI služby.';
-      sendJson(res, 502, { error: `Rozpoznávanie zlyhalo: ${msg}` });
-      return;
-    }
-
-    const text = apiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    if (!text) {
-      sendJson(res, 502, { error: 'AI nevrátila rozpoznaný výsledok. Skús ostrejšiu fotku.' });
-      return;
-    }
-
-    const parsed = JSON.parse(text);
     const allowedCats = new Set(['skrutka', 'matica', 'podlozka', 'hmozdinka', 'ine']);
+    const dims = normalizeDimensions(parsed.threadSize, parsed.diameterMm, parsed.lengthMm);
     const result = {
       category: allowedCats.has(parsed.category) ? parsed.category : 'ine',
-      name: String(parsed.name || '').slice(0, 120),
-      threadSize: String(parsed.threadSize || '').slice(0, 40),
-      diameterMm: Number.isFinite(Number(parsed.diameterMm)) && Number(parsed.diameterMm) > 0 ? Number(parsed.diameterMm) : null,
-      lengthMm: Number.isFinite(Number(parsed.lengthMm)) && Number(parsed.lengthMm) > 0 ? Number(parsed.lengthMm) : null,
-      headType: String(parsed.headType || '').slice(0, 60),
-      driveType: String(parsed.driveType || '').slice(0, 40),
-      material: String(parsed.material || '').slice(0, 60),
-      finish: String(parsed.finish || '').slice(0, 60),
-      standard: String(parsed.standard || '').slice(0, 40),
+      name: String(parsed.name || '').trim().slice(0, 120),
+      threadSize: dims.threadSize,
+      diameterMm: dims.diameterMm,
+      lengthMm: dims.lengthMm,
+      headType: String(parsed.headType || '').trim().slice(0, 60),
+      driveType: String(parsed.driveType || '').trim().slice(0, 40),
+      material: String(parsed.material || '').trim().slice(0, 60),
+      finish: String(parsed.finish || '').trim().slice(0, 60),
+      standard: String(parsed.standard || '').trim().slice(0, 40),
       estimatedCount: Math.max(1, Math.min(10000, Math.round(Number(parsed.estimatedCount) || 1))),
       confidence: ['high', 'medium', 'low'].includes(parsed.confidence) ? parsed.confidence : 'medium',
-      notes: String(parsed.notes || '').slice(0, 300)
+      suggestedBoxCode: String(parsed.suggestedBoxCode || '').trim().slice(0, 30),
+      notes: String(parsed.notes || '').trim().slice(0, 300),
+      modelUsed,
+      elapsedMs
     };
     sendJson(res, 200, result);
   } catch (err) {
@@ -287,31 +483,59 @@ async function handleIdentify(req, res) {
   }
 }
 
-const RECEIPT_PROMPT = `Si expert na čítanie pokladničných bločkov a faktúr zo železiarstva / hobby marketov (Hornbach, OBI, Bauhaus, Merkury Market, atď.).
+const RECEIPT_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    store: { type: 'STRING' },
+    date: { type: 'STRING' },
+    items: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          rawText: { type: 'STRING' },
+          category: {
+            type: 'STRING',
+            enum: ['skrutka', 'matica', 'podlozka', 'hmozdinka', 'ine']
+          },
+          name: { type: 'STRING' },
+          threadSize: { type: 'STRING' },
+          diameterMm: { type: 'NUMBER' },
+          lengthMm: { type: 'NUMBER' },
+          headType: { type: 'STRING' },
+          driveType: { type: 'STRING' },
+          material: { type: 'STRING' },
+          finish: { type: 'STRING' },
+          standard: { type: 'STRING' },
+          qty: { type: 'INTEGER' },
+          totalPriceEur: { type: 'NUMBER' }
+        },
+        required: [
+          'rawText',
+          'category',
+          'name',
+          'threadSize',
+          'diameterMm',
+          'lengthMm',
+          'headType',
+          'driveType',
+          'material',
+          'finish',
+          'standard',
+          'qty',
+          'totalPriceEur'
+        ]
+      }
+    }
+  },
+  required: ['store', 'date', 'items']
+};
+
+const RECEIPT_PROMPT = `Si expert na čítanie pokladničných bločkov a faktúr zo železiarstva / hobby marketov (Hornbach, OBI, Bauhaus, Merkury Market, Ptáček, Würth, Fabory, atď.).
 Extrahuj z fotografie VŠETKY položky, ktoré súvisia so spojovacím materiálom (skrutky, vruty, matice, podložky, hmoždinky, kotvy, závitové tyče, klince, nity, spony).
 Nesúvisiace položky (napr. farba, štetec, lepidlo, taška, nápoje) preskoč.
-Vráť VÝHRADNE platný JSON podľa schémy:
-{
-  "store": "názov obchodu alebo prázdny reťazec",
-  "date": "YYYY-MM-DD alebo prázdny reťazec",
-  "items": [
-    {
-      "rawText": "presný riadok z bločku",
-      "category": "skrutka" | "matica" | "podlozka" | "hmozdinka" | "ine",
-      "name": "čistý slovenský názov položky",
-      "threadSize": "napr. M6, M8, 4x40, 6x30, 8x50 alebo prázdny reťazec",
-      "diameterMm": číslo alebo null,
-      "lengthMm": číslo alebo null,
-      "headType": "napr. Zápustná, Šesťhranná alebo prázdny reťazec",
-      "driveType": "napr. TX20, PZ2, PH2, Imbus alebo prázdny reťazec",
-      "material": "napr. Oceľ, Nerez A2, Mosadz, Plast / Nylon alebo prázdny reťazec",
-      "finish": "napr. Zinok biely, Zinok žltý alebo prázdny reťazec",
-      "standard": "napr. DIN 933, DIN 934, DIN 125 alebo prázdny reťazec",
-      "qty": celé číslo kusov (ak je balenie po 100 ks a kúpené 2 balenia, vráť 200; ak nevieš počet kusov v balení, vráť počet balení ako qty),
-      "totalPriceEur": číslo alebo null
-    }
-  ]
-}
+Ak rozmer alebo cena nie je uvedená, pre číselné polia diameterMm, lengthMm, totalPriceEur vráť 0.
+Pri kusoch (qty): ak je balenie po 100 ks a kúpené 2 balenia, vráť 200; ak je vážený tovar alebo len počet balení, vráť zistený počet kusov/balení (min 1).
 Ak na bločku nie je žiadny spojovací materiál, vráť prázdne pole "items": [].`;
 
 async function handleScanReceipt(req, res) {
@@ -353,67 +577,49 @@ async function handleScanReceipt(req, res) {
   }
 
   const rawBase64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
-  const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 
   try {
-    const apiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: RECEIPT_PROMPT },
-                { inline_data: { mime_type: mimeType, data: rawBase64 } }
-              ]
-            }
-          ],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.1
-          }
-        })
-      }
-    );
+    const { parsed, modelUsed, elapsedMs } = await callGeminiVision({
+      apiKey,
+      prompt: RECEIPT_PROMPT,
+      mimeType,
+      rawBase64,
+      responseSchema: RECEIPT_SCHEMA,
+      temperature: 0.1,
+      timeoutMs: 8500
+    });
 
-    const apiJson = await apiRes.json();
-    if (!apiRes.ok) {
-      sendJson(res, 502, { error: `Skenovanie bločku zlyhalo: ${apiJson?.error?.message || 'Chyba AI služby.'}` });
-      return;
-    }
-
-    const text = apiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    if (!text) {
-      sendJson(res, 502, { error: 'AI nevrátila žiadne dáta z bločku. Skús ostrejšiu fotku.' });
-      return;
-    }
-
-    const parsed = JSON.parse(text);
     const allowedCats = new Set(['skrutka', 'matica', 'podlozka', 'hmozdinka', 'ine']);
     const items = Array.isArray(parsed.items)
-      ? parsed.items.slice(0, 50).map((it) => ({
-          rawText: String(it.rawText || '').slice(0, 160),
-          category: allowedCats.has(it.category) ? it.category : 'ine',
-          name: String(it.name || 'Spojovací materiál').slice(0, 120),
-          threadSize: String(it.threadSize || '').slice(0, 40),
-          diameterMm: Number.isFinite(Number(it.diameterMm)) && Number(it.diameterMm) > 0 ? Number(it.diameterMm) : null,
-          lengthMm: Number.isFinite(Number(it.lengthMm)) && Number(it.lengthMm) > 0 ? Number(it.lengthMm) : null,
-          headType: String(it.headType || '').slice(0, 60),
-          driveType: String(it.driveType || '').slice(0, 40),
-          material: String(it.material || '').slice(0, 60),
-          finish: String(it.finish || '').slice(0, 60),
-          standard: String(it.standard || '').slice(0, 40),
-          qty: Math.max(1, Math.min(100000, Math.round(Number(it.qty) || 1))),
-          totalPriceEur: Number.isFinite(Number(it.totalPriceEur)) && Number(it.totalPriceEur) >= 0 ? Number(it.totalPriceEur) : null
-        }))
+      ? parsed.items.slice(0, 50).map((it) => {
+          const dims = normalizeDimensions(it.threadSize, it.diameterMm, it.lengthMm);
+          return {
+            rawText: String(it.rawText || '').trim().slice(0, 160),
+            category: allowedCats.has(it.category) ? it.category : 'ine',
+            name: String(it.name || 'Spojovací materiál').trim().slice(0, 120),
+            threadSize: dims.threadSize,
+            diameterMm: dims.diameterMm,
+            lengthMm: dims.lengthMm,
+            headType: String(it.headType || '').trim().slice(0, 60),
+            driveType: String(it.driveType || '').trim().slice(0, 40),
+            material: String(it.material || '').trim().slice(0, 60),
+            finish: String(it.finish || '').trim().slice(0, 60),
+            standard: String(it.standard || '').trim().slice(0, 40),
+            qty: Math.max(1, Math.min(100000, Math.round(Number(it.qty) || 1))),
+            totalPriceEur:
+              Number.isFinite(Number(it.totalPriceEur)) && Number(it.totalPriceEur) > 0
+                ? Math.round(Number(it.totalPriceEur) * 100) / 100
+                : null
+          };
+        })
       : [];
 
     sendJson(res, 200, {
-      store: String(parsed.store || '').slice(0, 80),
-      date: String(parsed.date || '').slice(0, 20),
-      items
+      store: String(parsed.store || '').trim().slice(0, 80),
+      date: String(parsed.date || '').trim().slice(0, 20),
+      items,
+      modelUsed,
+      elapsedMs
     });
   } catch (err) {
     sendJson(res, 502, {

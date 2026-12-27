@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.2.1';
+export const APP_VERSION = '1.3.0';
 
 export const CATEGORIES = [
   { id: 'all', label: 'Všetko' },
@@ -154,51 +154,115 @@ export function formatSpec(item) {
   return parts.join(' · ') || '—';
 }
 
-export function compressPhotoForFirestore(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Chyba pri čítaní súboru'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Neplatný obrázok'));
-      img.onload = () => {
-        const MAX_SIDE = 960;
-        let { width, height } = img;
-        if (width > MAX_SIDE || height > MAX_SIDE) {
-          if (width >= height) {
-            height = Math.round((height * MAX_SIDE) / width);
-            width = MAX_SIDE;
-          } else {
-            width = Math.round((width * MAX_SIDE) / height);
-            height = MAX_SIDE;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-
-        let quality = 0.76;
-        let mime = 'image/webp';
-        let dataUrl = canvas.toDataURL(mime, quality);
-        if (!dataUrl.startsWith('data:image/webp')) {
-          mime = 'image/jpeg';
-          quality = 0.74;
-          dataUrl = canvas.toDataURL(mime, quality);
-        }
-        while (dataUrl.length > 220000 && quality > 0.35) {
-          quality -= 0.1;
-          dataUrl = canvas.toDataURL(mime, quality);
-        }
-        if (dataUrl.length > 240000) {
-          reject(new Error('Fotka je príliš veľká aj po zmenšení.'));
-          return;
-        }
-        resolve({ dataUrl, mimeType: mime, base64: dataUrl.split(',')[1] || '' });
+async function decodeImageFile(file) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file);
+      return {
+        source: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
+        cleanup: () => bitmap.close()
       };
-      img.src = reader.result;
+    } catch {
+      // fallback to HTMLImageElement below
+    }
+  }
+
+  return new Promise((resolve, reject) => {
+    const objUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      reject(new Error('Neplatný obrázok'));
     };
-    reader.readAsDataURL(file);
+    img.onload = () => {
+      resolve({
+        source: img,
+        width: img.naturalWidth || img.width,
+        height: img.naturalHeight || img.height,
+        cleanup: () => URL.revokeObjectURL(objUrl)
+      });
+    };
+    img.src = objUrl;
   });
+}
+
+function renderCanvasToDataUrl(source, srcW, srcH, { maxSide, initialQuality, maxDataUrlLen, sharpenContrast = false }) {
+  let width = srcW;
+  let height = srcH;
+  if (width > maxSide || height > maxSide) {
+    if (width >= height) {
+      height = Math.max(1, Math.round((height * maxSide) / width));
+      width = maxSide;
+    } else {
+      width = Math.max(1, Math.round((width * maxSide) / height));
+      height = maxSide;
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { alpha: false });
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  if (sharpenContrast && 'filter' in ctx) {
+    ctx.filter = 'contrast(1.06)';
+  }
+  ctx.drawImage(source, 0, 0, width, height);
+
+  let quality = initialQuality;
+  let mime = 'image/webp';
+  let dataUrl = canvas.toDataURL(mime, quality);
+  if (!dataUrl.startsWith('data:image/webp')) {
+    mime = 'image/jpeg';
+    quality = Math.max(0.4, initialQuality - 0.02);
+    dataUrl = canvas.toDataURL(mime, quality);
+  }
+  while (maxDataUrlLen && dataUrl.length > maxDataUrlLen && quality > 0.34) {
+    quality -= 0.1;
+    dataUrl = canvas.toDataURL(mime, quality);
+  }
+  return {
+    dataUrl,
+    mimeType: mime,
+    base64: dataUrl.split(',')[1] || ''
+  };
+}
+
+export async function preparePhotoForAi(file, { aiMaxSide = 1440, includeThumb = true } = {}) {
+  const decoded = await decodeImageFile(file);
+  try {
+    const ai = renderCanvasToDataUrl(decoded.source, decoded.width, decoded.height, {
+      maxSide: aiMaxSide,
+      initialQuality: 0.84,
+      maxDataUrlLen: 1_400_000,
+      sharpenContrast: true
+    });
+
+    if (!includeThumb) {
+      return { ai, thumb: null };
+    }
+
+    const thumb = renderCanvasToDataUrl(decoded.source, decoded.width, decoded.height, {
+      maxSide: 680,
+      initialQuality: 0.74,
+      maxDataUrlLen: 210_000,
+      sharpenContrast: false
+    });
+
+    if (thumb.dataUrl.length > 240_000) {
+      throw new Error('Fotka je príliš veľká aj po zmenšení.');
+    }
+
+    return { ai, thumb };
+  } finally {
+    decoded.cleanup();
+  }
+}
+
+export async function compressPhotoForFirestore(file) {
+  const { thumb } = await preparePhotoForAi(file, { aiMaxSide: 960, includeThumb: true });
+  return thumb;
 }

@@ -20,12 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.2.1';
+} from './firebase.js?v=1.3.0';
 import {
   APP_VERSION,
   CATEGORIES,
   categorySvg,
-  compressPhotoForFirestore,
   DRIVE_SUGGESTIONS,
   escapeHtml,
   FINISH_SUGGESTIONS,
@@ -36,9 +35,10 @@ import {
   ITEM_TEMPLATES,
   LENGTH_PRESETS,
   MATERIAL_SUGGESTIONS,
+  preparePhotoForAi,
   QTY_PRESETS,
   THREAD_PRESETS
-} from './schema.js?v=1.2.1';
+} from './schema.js?v=1.3.0';
 
 const PAGE_SIZE = 60;
 
@@ -61,6 +61,7 @@ const state = {
     sort: 'box'
   },
   currentPhoto: '',
+  currentAiImage: null,
   receiptItems: [],
   lastError: null
 };
@@ -69,6 +70,8 @@ let unsubStorages = null;
 let unsubBoxes = null;
 let unsubItems = null;
 let toastTimer = null;
+let aiAbortController = null;
+let aiElapsedTimer = null;
 
 const redirected = normalizeLocalhostUrl();
 
@@ -626,8 +629,42 @@ function resetFilters() {
   renderAll();
 }
 
+function cancelActiveAiRequest() {
+  if (aiAbortController) {
+    aiAbortController.abort();
+    aiAbortController = null;
+  }
+  if (aiElapsedTimer) {
+    clearInterval(aiElapsedTimer);
+    aiElapsedTimer = null;
+  }
+}
+
 function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
-function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+function closeModal(id) {
+  if (id === 'modal-item') cancelActiveAiRequest();
+  document.getElementById(id).classList.add('hidden');
+}
+
+function setAiBadge(text = '', level = '') {
+  const el = document.getElementById('ai-status');
+  if (!el) return;
+  el.className = 'ai-badge';
+  if (!text) {
+    el.textContent = '';
+    el.classList.add('hidden');
+    return;
+  }
+  if (level) el.classList.add(`conf-${level}`);
+  el.textContent = text;
+}
+
+function clearAiCatalogMatch() {
+  const el = document.getElementById('ai-catalog-match');
+  if (!el) return;
+  el.innerHTML = '';
+  el.classList.add('hidden');
+}
 
 function populateBoxSelect(selectedId = '') {
   const sel = document.getElementById('field-box');
@@ -637,10 +674,8 @@ function populateBoxSelect(selectedId = '') {
   ].join('');
 }
 
-async function openItemModal(item = null, triggerCamera = false) {
-  const user = await requireSignedIn();
-  if (!user) return;
-
+function prepareItemModalForm(item = null) {
+  cancelActiveAiRequest();
   document.getElementById('item-form').reset();
   document.getElementById('modal-item-title').textContent = item ? 'Upraviť položku' : 'Pridať položku';
   document.getElementById('field-id').value = item?.id || '';
@@ -657,71 +692,189 @@ async function openItemModal(item = null, triggerCamera = false) {
   document.getElementById('field-qty').value = item?.qty ?? 0;
   document.getElementById('field-min-qty').value = item?.minQty ?? 10;
   document.getElementById('field-notes').value = item?.notes || '';
+  document.getElementById('ai-hint-input').value = '';
   populateBoxSelect(item?.boxId || '');
 
   state.currentPhoto = item?.photo || '';
+  state.currentAiImage = item?.photo
+    ? {
+        base64: item.photo.includes(',') ? item.photo.split(',')[1] : item.photo,
+        mimeType: item.photo.startsWith('data:image/jpeg') ? 'image/jpeg' : 'image/webp'
+      }
+    : null;
   updatePhotoPreview(state.currentPhoto, '');
-  document.getElementById('ai-status').textContent = '';
+  setAiBadge('', '');
+  clearAiCatalogMatch();
   document.getElementById('btn-delete-item').classList.toggle('hidden', !item);
   renderTemplatePresets(document.getElementById('field-category').value);
-
   openModal('modal-item');
+}
+
+async function openItemModal(item = null, triggerCamera = false) {
+  // Trigger camera synchronously within the user gesture when already signed in (prevents mobile Chrome/Safari gesture block)
+  if (state.user) {
+    prepareItemModalForm(item);
+    if (triggerCamera && !item) {
+      document.getElementById('field-photo-camera').click();
+    }
+    return;
+  }
+
+  const user = await requireSignedIn();
+  if (!user) return;
+  prepareItemModalForm(item);
   if (triggerCamera && !item) {
-    setTimeout(() => document.getElementById('field-photo-camera').click(), 120);
+    document.getElementById('field-photo-camera').click();
   }
 }
 
 function updatePhotoPreview(dataUrl, note) {
   const wrap = document.getElementById('photo-preview-wrap');
   const clearBtn = document.getElementById('btn-clear-photo');
+  const retryBtn = document.getElementById('btn-retry-ai');
   if (dataUrl) {
     document.getElementById('photo-preview-img').src = dataUrl;
     document.getElementById('ai-result-note').textContent = note || 'Fotografia priložená k položke.';
     wrap.classList.remove('hidden');
     clearBtn.classList.remove('hidden');
+    retryBtn.classList.remove('hidden');
   } else {
     wrap.classList.add('hidden');
     clearBtn.classList.add('hidden');
+    retryBtn.classList.add('hidden');
   }
 }
 
-async function handlePhotoAndIdentify(file) {
-  if (!file) return;
-  const statusEl = document.getElementById('ai-status');
-  statusEl.textContent = 'Spracovávam fotku…';
+function suggestBestBoxId(aiData, matchedItem = null) {
+  if (matchedItem?.boxId && getBoxById(matchedItem.boxId)) {
+    return matchedItem.boxId;
+  }
+  if (aiData.suggestedBoxCode) {
+    const codeNorm = aiData.suggestedBoxCode.trim().toLowerCase();
+    const byCode = state.boxes.find((b) => (b.code || '').trim().toLowerCase() === codeNorm);
+    if (byCode) return byCode.id;
+  }
+  const threadNorm = normalizeKey(aiData.threadSize);
+  const catLabel = getCategoryLabel(aiData.category).toLowerCase();
+  let bestBox = null;
+  let bestScore = 0;
+  for (const b of state.boxes) {
+    let score = 0;
+    const hay = `${b.code || ''} ${b.name || ''} ${b.zone || ''}`.toLowerCase();
+    const hayNorm = normalizeKey(hay);
+    if (threadNorm && hayNorm.includes(threadNorm)) score += 5;
+    if (aiData.diameterMm && hay.includes(`m${aiData.diameterMm}`)) score += 4;
+    if (catLabel && hay.includes(catLabel.slice(0, 5))) score += 2;
+    if (score > bestScore) {
+      bestScore = score;
+      bestBox = b;
+    }
+  }
+  return bestScore >= 2 && bestBox ? bestBox.id : '';
+}
 
-  let compressed;
-  try {
-    compressed = await compressPhotoForFirestore(file);
-    state.currentPhoto = compressed.dataUrl;
-    updatePhotoPreview(compressed.dataUrl, 'Odosielam na rozpoznávanie…');
-  } catch (err) {
-    statusEl.textContent = '';
-    showToast(err.message || 'Chyba pri spracovaní fotky.', true);
+function renderAiCatalogMatch(matched, estimatedCount = 1) {
+  const wrap = document.getElementById('ai-catalog-match');
+  if (!wrap) return;
+  if (!matched || document.getElementById('field-id').value) {
+    clearAiCatalogMatch();
     return;
   }
+  const box = getBoxById(matched.boxId);
+  const boxLabel = box ? `Box ${box.code}` : matched.boxCode ? `Box ${matched.boxCode}` : 'Bez boxu';
+  const addQty = Math.max(1, Number(estimatedCount) || 1);
+
+  wrap.innerHTML = `
+    <div class="ai-match-title">Už máš v sklade: ${escapeHtml(matched.name)} (${escapeHtml(formatSpec(matched))})</div>
+    <div class="subtitle">${escapeHtml(boxLabel)} · aktuálne <strong>${matched.qty ?? 0} ks</strong></div>
+    <div class="ai-match-actions">
+      <button type="button" id="btn-ai-add-existing-qty" class="btn btn-primary btn-sm">+ Pripočítať ${addQty} ks (spolu ${(matched.qty ?? 0) + addQty} ks)</button>
+      <button type="button" id="btn-ai-load-existing" class="btn btn-secondary btn-sm">Upraviť existujúcu</button>
+    </div>
+  `;
+  wrap.classList.remove('hidden');
+
+  wrap.querySelector('#btn-ai-add-existing-qty')?.addEventListener('click', async () => {
+    if (!state.activeStorageId || !state.user) return;
+    try {
+      const nextQty = Math.min(100000, Math.max(0, (Number(matched.qty) || 0) + addQty));
+      const updatePayload = {
+        qty: nextQty,
+        updatedByEmail: state.user.email || '',
+        updatedAt: Date.now()
+      };
+      if (!matched.photo && state.currentPhoto) {
+        updatePayload.photo = state.currentPhoto;
+      }
+      await updateDoc(doc(db, 'storages', state.activeStorageId, 'items', matched.id), updatePayload);
+      closeModal('modal-item');
+      showToast(`Pripočítané +${addQty} ks do ${boxLabel} (spolu ${nextQty} ks).`);
+    } catch {
+      showToast('Nepodarilo sa navýšiť počet kusov.', true);
+    }
+  });
+
+  wrap.querySelector('#btn-ai-load-existing')?.addEventListener('click', () => {
+    const snappedPhoto = state.currentPhoto;
+    const snappedAi = state.currentAiImage;
+    prepareItemModalForm(matched);
+    if (!matched.photo && snappedPhoto) {
+      state.currentPhoto = snappedPhoto;
+      state.currentAiImage = snappedAi;
+      updatePhotoPreview(snappedPhoto, 'Priložená nová fotografia k existujúcej položke.');
+    }
+    showToast('Načítaná existujúca položka zo skladu.');
+  });
+}
+
+async function runAiIdentify() {
+  if (!state.currentAiImage?.base64) return;
+  cancelActiveAiRequest();
+  clearAiCatalogMatch();
+
+  const controller = new AbortController();
+  aiAbortController = controller;
+  const startedAt = Date.now();
+  setAiBadge('Rozpoznávam… 0,0 s', 'busy');
+  updatePhotoPreview(state.currentPhoto, 'AI analyzuje závit, hlavu, drážku a porovnáva so skladom…');
+
+  aiElapsedTimer = setInterval(() => {
+    const sec = ((Date.now() - startedAt) / 1000).toFixed(1).replace('.', ',');
+    setAiBadge(`Rozpoznávam… ${sec} s`, 'busy');
+  }, 200);
+
+  const hint = document.getElementById('ai-hint-input')?.value.trim() || '';
+  const boxesPayload = state.boxes.slice(0, 60).map((b) => ({ code: b.code, name: b.name }));
 
   try {
     const idToken = await auth.currentUser?.getIdToken();
     const res = await fetch('/api/identify', {
       method: 'POST',
+      signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
         ...(idToken ? { Authorization: `Bearer ${idToken}` } : {})
       },
       body: JSON.stringify({
-        imageBase64: compressed.base64,
-        mimeType: compressed.mimeType
+        imageBase64: state.currentAiImage.base64,
+        mimeType: state.currentAiImage.mimeType,
+        hint,
+        boxes: boxesPayload
       })
     });
     const data = await res.json();
+    if (controller.signal.aborted) return;
+
     if (!res.ok) {
-      statusEl.textContent = 'Fotka uložená (bez AI)';
-      updatePhotoPreview(compressed.dataUrl, data.error || 'AI rozpoznávanie nie je dostupné.');
+      setAiBadge('Fotka uložená (bez AI)', 'low');
+      updatePhotoPreview(state.currentPhoto, data.error || 'AI rozpoznávanie nie je dostupné.');
       return;
     }
 
-    if (data.category) document.getElementById('field-category').value = data.category;
+    if (data.category) {
+      document.getElementById('field-category').value = data.category;
+      renderTemplatePresets(data.category);
+    }
     if (data.name) document.getElementById('field-name').value = data.name;
     if (data.threadSize) document.getElementById('field-thread').value = data.threadSize;
     if (data.diameterMm) document.getElementById('field-diameter').value = data.diameterMm;
@@ -734,14 +887,62 @@ async function handlePhotoAndIdentify(file) {
     if (data.estimatedCount && Number(document.getElementById('field-qty').value) === 0) {
       document.getElementById('field-qty').value = data.estimatedCount;
     }
-    const confLabel = data.confidence === 'high' ? 'vysoká istota' : data.confidence === 'low' ? 'nízka istota — over rozmer' : 'stredná istota';
-    statusEl.textContent = `Rozpoznané (${confLabel})`;
-    updatePhotoPreview(compressed.dataUrl, data.notes || 'Polia boli automaticky predvyplnené. Skontroluj údaje pred uložením.');
+
+    const matched = findBestCatalogMatch(data);
+    const boxSelect = document.getElementById('field-box');
+    if (boxSelect && !boxSelect.value) {
+      const suggestedBoxId = suggestBestBoxId(data, matched);
+      if (suggestedBoxId) boxSelect.value = suggestedBoxId;
+    }
+    renderAiCatalogMatch(matched, data.estimatedCount);
+
+    const secText = (((data.elapsedMs || (Date.now() - startedAt)) / 1000).toFixed(1)).replace('.', ',');
+    const confLevel = data.confidence === 'high' ? 'high' : data.confidence === 'low' ? 'low' : 'medium';
+    const confLabel =
+      confLevel === 'high'
+        ? `Vysoká istota · ${secText} s`
+        : confLevel === 'low'
+          ? `Nízka istota (over rozmer) · ${secText} s`
+          : `Stredná istota · ${secText} s`;
+
+    setAiBadge(confLabel, confLevel);
+    updatePhotoPreview(
+      state.currentPhoto,
+      data.notes || 'Polia boli automaticky predvyplnené. Skontroluj údaje pred uložením.'
+    );
     showToast('Položka bola rozpoznaná z fotografie.');
-  } catch {
-    statusEl.textContent = 'Fotka uložená (offline)';
-    updatePhotoPreview(compressed.dataUrl, 'Rozpoznávanie zlyhalo (skontroluj pripojenie).');
+  } catch (err) {
+    if (err?.name === 'AbortError' || controller.signal.aborted) return;
+    setAiBadge('Fotka uložená (offline)', 'low');
+    updatePhotoPreview(state.currentPhoto, 'Rozpoznávanie zlyhalo (skontroluj pripojenie alebo skús Rozpoznať znova).');
+  } finally {
+    if (aiElapsedTimer) {
+      clearInterval(aiElapsedTimer);
+      aiElapsedTimer = null;
+    }
+    if (aiAbortController === controller) {
+      aiAbortController = null;
+    }
   }
+}
+
+async function handlePhotoAndIdentify(file) {
+  if (!file) return;
+  cancelActiveAiRequest();
+  setAiBadge('Spracovávam fotku…', 'busy');
+
+  try {
+    const { ai, thumb } = await preparePhotoForAi(file, { aiMaxSide: 1440, includeThumb: true });
+    state.currentPhoto = thumb.dataUrl;
+    state.currentAiImage = ai;
+    updatePhotoPreview(thumb.dataUrl, 'Odosielam ostrý náhľad na AI rozpoznávanie…');
+  } catch (err) {
+    setAiBadge('', '');
+    showToast(err.message || 'Chyba pri spracovaní fotky.', true);
+    return;
+  }
+
+  await runAiIdentify();
 }
 
 async function openBoxesModal() {
@@ -1141,9 +1342,10 @@ async function handleReceiptFile(file) {
   metaEl.classList.add('hidden');
   applyBtn.disabled = true;
 
-  let compressed;
+  let aiReceipt;
   try {
-    compressed = await compressPhotoForFirestore(file);
+    const prepared = await preparePhotoForAi(file, { aiMaxSide: 1680, includeThumb: false });
+    aiReceipt = prepared.ai;
   } catch (err) {
     statusEl.textContent = '';
     showToast(err.message || 'Chyba pri spracovaní fotky bločku.', true);
@@ -1160,8 +1362,8 @@ async function handleReceiptFile(file) {
         ...(idToken ? { Authorization: `Bearer ${idToken}` } : {})
       },
       body: JSON.stringify({
-        imageBase64: compressed.base64,
-        mimeType: compressed.mimeType
+        imageBase64: aiReceipt.base64,
+        mimeType: aiReceipt.mimeType
       })
     });
     const data = await res.json();
@@ -1435,8 +1637,21 @@ function bindEvents() {
     e.target.value = '';
     if (f) void handlePhotoAndIdentify(f);
   });
+  document.getElementById('btn-retry-ai').addEventListener('click', () => {
+    void runAiIdentify();
+  });
+  document.getElementById('ai-hint-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (state.currentAiImage?.base64) void runAiIdentify();
+    }
+  });
   document.getElementById('btn-clear-photo').addEventListener('click', () => {
+    cancelActiveAiRequest();
     state.currentPhoto = '';
+    state.currentAiImage = null;
+    setAiBadge('', '');
+    clearAiCatalogMatch();
     updatePhotoPreview('', '');
   });
 

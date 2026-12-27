@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/icon.svg" />
-  <link rel="stylesheet" href="/src/style.css?v=1.2.1" />
+  <link rel="stylesheet" href="/src/style.css?v=1.3.0" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -140,7 +140,7 @@
 
     <footer class="app-footer no-print">
       <span>BoxySklad — evidencia spojovacieho materiálu</span>
-      <span class="dim-num">v1.2.1</span>
+      <span class="dim-num">v1.3.0</span>
     </footer>
   </div>
 
@@ -158,10 +158,10 @@
         <div class="ai-scan-box">
           <div class="ai-scan-head">
             <span>Rozpoznávanie z fotografie (AI)</span>
-            <span id="ai-status" class="subtitle"></span>
+            <span id="ai-status" class="ai-badge hidden"></span>
           </div>
           <div class="ai-scan-actions">
-            <label class="btn btn-secondary btn-sm">
+            <label class="btn btn-primary btn-sm">
               <span>Odfotiť a rozpoznať</span>
               <input id="field-photo-camera" type="file" accept="image/*" capture="environment" class="hidden" />
             </label>
@@ -169,12 +169,18 @@
               <span>Vybrať z galérie</span>
               <input id="field-photo-gallery" type="file" accept="image/*" class="hidden" />
             </label>
+            <button id="btn-retry-ai" type="button" class="btn btn-secondary btn-sm hidden">Rozpoznať znova</button>
             <button id="btn-clear-photo" type="button" class="btn btn-secondary btn-sm hidden">Odstrániť fotku</button>
           </div>
+          <div class="ai-hint-row">
+            <input id="ai-hint-input" type="text" maxlength="140" placeholder="Voliteľná nápoveda pre AI (napr. M6, nerez, 4×40)…" class="input input-sm" />
+          </div>
+          <p class="ai-tip">Tip: Odfoť štítok krabičky alebo prilož mincu 1 € / pravítko pre presný priemer a dĺžku.</p>
           <div id="photo-preview-wrap" class="photo-preview-row hidden">
             <img id="photo-preview-img" src="" alt="Náhľad položky" class="photo-preview-img" />
             <p id="ai-result-note" class="ai-result-note"></p>
           </div>
+          <div id="ai-catalog-match" class="ai-match-banner hidden"></div>
         </div>
 
         <div class="grid-2">
@@ -378,6 +384,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <div id="print-sheet" class="print-only" aria-hidden="true"></div>
 
-  <script type="module" src="/src/main.js?v=1.2.1"></script>
+  <script type="module" src="/src/main.js?v=1.3.0"></script>
 </body>
 </html>
