@@ -20,9 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.3.0';
+} from './firebase.js?v=1.4.0';
 import {
+  ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
+  buildAutoItemName,
   CATEGORIES,
   categorySvg,
   DRIVE_SUGGESTIONS,
@@ -30,15 +32,25 @@ import {
   FINISH_SUGGESTIONS,
   formatSpec,
   getCategoryLabel,
+  getDriveOptionsForDiameter,
+  getItemUsages,
+  getUsageLabel,
   HEAD_SUGGESTIONS,
   ITEM_CATEGORIES,
   ITEM_TEMPLATES,
   LENGTH_PRESETS,
+  matchesMaterialGroup,
+  MATERIAL_FILTER_GROUPS,
   MATERIAL_SUGGESTIONS,
+  parseThreadSpec,
   preparePhotoForAi,
   QTY_PRESETS,
-  THREAD_PRESETS
-} from './schema.js?v=1.3.0';
+  stripDiacritics,
+  suggestDriveForDiameter,
+  THREAD_PRESET_GROUPS,
+  THREAD_PRESETS,
+  USAGE_OPTIONS
+} from './schema.js?v=1.4.0';
 
 const PAGE_SIZE = 60;
 
@@ -55,11 +67,15 @@ const state = {
   filters: {
     search: '',
     category: 'all',
+    usage: 'all',
+    materialGroup: 'all',
     thread: 'all',
     boxId: 'all',
     material: 'all',
     sort: 'box'
   },
+  activeThreadGroup: 'metricke_dlzky',
+  nameAutoMode: true,
   currentPhoto: '',
   currentAiImage: null,
   receiptItems: [],
@@ -234,39 +250,54 @@ async function requireSignedIn() {
 
 function getFilteredItems() {
   const f = state.filters;
-  const q = f.search.trim().toLowerCase();
+  const q = stripDiacritics(f.search.trim()).replaceAll('×', 'x').replaceAll(',', '.');
 
   let list = state.items.filter((item) => {
     if (f.category !== 'all' && item.category !== f.category) return false;
     if (f.boxId !== 'all' && item.boxId !== f.boxId) return false;
-    if (f.material !== 'all' && (item.material || '') !== f.material) return false;
-    if (f.thread === '__low__') {
+    if (f.usage === '__low__') {
       if ((Number(item.qty) || 0) > (Number(item.minQty) || 0)) return false;
-    } else if (f.thread !== 'all') {
-      const target = f.thread.toLowerCase().replace(',', '.');
-      const hay = `${item.threadSize || ''} ${item.diameterMm || ''}`.toLowerCase().replace(',', '.');
+    } else if (f.usage !== 'all') {
+      if (!getItemUsages(item).includes(f.usage)) return false;
+    }
+    if (f.materialGroup !== 'all' && !matchesMaterialGroup(item, f.materialGroup)) return false;
+    if (f.material !== 'all' && stripDiacritics(item.material || '') !== stripDiacritics(f.material)) return false;
+    if (f.thread !== 'all') {
+      const target = stripDiacritics(f.thread).replaceAll('×', 'x').replaceAll(',', '.');
+      const hay = stripDiacritics(`${item.threadSize || ''} ${item.diameterMm || ''}`).replaceAll('×', 'x').replaceAll(',', '.');
       if (!hay.includes(target)) return false;
     }
     if (q) {
       const box = getBoxById(item.boxId);
-      const hay = [
-        item.name,
-        item.threadSize,
-        item.standard,
-        item.headType,
-        item.driveType,
-        item.material,
-        item.finish,
-        item.boxCode,
-        box?.code,
-        box?.name,
-        box?.zone,
-        item.notes
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      if (!hay.includes(q)) return false;
+      const usageLabels = getItemUsages(item).map(getUsageLabel).join(' ');
+      const hay = stripDiacritics(
+        [
+          item.name,
+          getCategoryLabel(item.category),
+          usageLabels,
+          item.threadSize,
+          item.diameterMm != null ? `${item.diameterMm}mm` : '',
+          item.lengthMm != null ? `${item.lengthMm}mm` : '',
+          item.standard,
+          item.headType,
+          item.driveType,
+          item.material,
+          item.finish,
+          item.boxCode,
+          box?.code,
+          box?.name,
+          box?.zone,
+          item.notes
+        ]
+          .filter(Boolean)
+          .join(' ')
+      )
+        .replaceAll('×', 'x')
+        .replaceAll(',', '.');
+      const tokens = q.split(/\s+/).filter(Boolean);
+      for (const tok of tokens) {
+        if (!hay.includes(tok)) return false;
+      }
     }
     return true;
   });
@@ -317,18 +348,37 @@ function renderStats() {
 
 function renderPillsAndSelects() {
   const catCounts = { all: state.items.length };
-  state.items.forEach((i) => { catCounts[i.category] = (catCounts[i.category] || 0) + 1; });
+  const usageCounts = {};
+  const matGroupCounts = {};
+  state.items.forEach((i) => {
+    catCounts[i.category] = (catCounts[i.category] || 0) + 1;
+    getItemUsages(i).forEach((u) => {
+      usageCounts[u] = (usageCounts[u] || 0) + 1;
+    });
+    MATERIAL_FILTER_GROUPS.forEach((g) => {
+      if (matchesMaterialGroup(i, g.id)) {
+        matGroupCounts[g.id] = (matGroupCounts[g.id] || 0) + 1;
+      }
+    });
+  });
 
   document.getElementById('category-pills').innerHTML = CATEGORIES.map(
     (c) => `<button type="button" data-cat="${c.id}" class="pill ${state.filters.category === c.id ? 'active' : ''}">${escapeHtml(c.label)} <span class="pill-count dim-num">(${catCounts[c.id] || 0})</span></button>`
   ).join('');
 
   const lowCount = state.items.filter((i) => (Number(i.qty) || 0) <= (Number(i.minQty) || 0)).length;
-  document.getElementById('thread-pills').innerHTML = [
-    `<button type="button" data-thread="all" class="pill ${state.filters.thread === 'all' ? 'active' : ''}">Všetky rozmery</button>`,
-    `<button type="button" data-thread="__low__" class="pill pill-warn ${state.filters.thread === '__low__' ? 'active' : ''}">Dochádza (${lowCount})</button>`,
-    ...THREAD_PRESETS.map(
-      (t) => `<button type="button" data-thread="${escapeHtml(t)}" class="pill mono ${state.filters.thread === t ? 'active' : ''}">${escapeHtml(t)}</button>`
+  document.getElementById('usage-pills').innerHTML = [
+    `<button type="button" data-usage="all" class="pill ${state.filters.usage === 'all' ? 'active' : ''}">Všetky použitia</button>`,
+    ...USAGE_OPTIONS.map(
+      (u) => `<button type="button" data-usage="${escapeHtml(u.id)}" class="pill ${state.filters.usage === u.id ? 'active' : ''}">${escapeHtml(u.shortLabel)} <span class="pill-count dim-num">(${usageCounts[u.id] || 0})</span></button>`
+    ),
+    `<button type="button" data-usage="__low__" class="pill pill-warn ${state.filters.usage === '__low__' ? 'active' : ''}">Dochádza (${lowCount})</button>`
+  ].join('');
+
+  document.getElementById('material-pills').innerHTML = [
+    `<button type="button" data-mat-group="all" class="pill ${state.filters.materialGroup === 'all' ? 'active' : ''}">Všetky materiály</button>`,
+    ...MATERIAL_FILTER_GROUPS.map(
+      (g) => `<button type="button" data-mat-group="${escapeHtml(g.id)}" class="pill ${state.filters.materialGroup === g.id ? 'active' : ''}">${escapeHtml(g.label)} <span class="pill-count dim-num">(${matGroupCounts[g.id] || 0})</span></button>`
     )
   ].join('');
 
@@ -336,6 +386,16 @@ function renderPillsAndSelects() {
     `<option value="all">Všetky boxy</option>`,
     ...state.boxes.map((b) => `<option value="${escapeHtml(b.id)}" ${state.filters.boxId === b.id ? 'selected' : ''}>${escapeHtml(b.code)} — ${escapeHtml(b.name)}</option>`)
   ].join('');
+
+  const threadSelect = document.getElementById('filter-thread');
+  if (threadSelect) {
+    threadSelect.innerHTML = [
+      `<option value="all">Všetky závity / rozmery</option>`,
+      ...THREAD_PRESETS.map(
+        (t) => `<option value="${escapeHtml(t)}" ${state.filters.thread === t ? 'selected' : ''}>${escapeHtml(t)}</option>`
+      )
+    ].join('');
+  }
 
   const materials = Array.from(new Set(state.items.map((i) => i.material).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'sk'));
   document.getElementById('filter-material').innerHTML = [
@@ -610,9 +670,18 @@ function bindPillEvents() {
       bindPillEvents();
     });
   });
-  document.querySelectorAll('[data-thread]').forEach((btn) => {
+  document.querySelectorAll('[data-usage]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.filters.thread = btn.dataset.thread;
+      state.filters.usage = btn.dataset.usage;
+      state.visibleCount = PAGE_SIZE;
+      renderPillsAndSelects();
+      renderContent();
+      bindPillEvents();
+    });
+  });
+  document.querySelectorAll('[data-mat-group]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.filters.materialGroup = btn.dataset.matGroup;
       state.visibleCount = PAGE_SIZE;
       renderPillsAndSelects();
       renderContent();
@@ -622,7 +691,16 @@ function bindPillEvents() {
 }
 
 function resetFilters() {
-  state.filters = { search: '', category: 'all', thread: 'all', boxId: 'all', material: 'all', sort: 'box' };
+  state.filters = {
+    search: '',
+    category: 'all',
+    usage: 'all',
+    materialGroup: 'all',
+    thread: 'all',
+    boxId: 'all',
+    material: 'all',
+    sort: 'box'
+  };
   state.visibleCount = PAGE_SIZE;
   document.getElementById('search-input').value = '';
   document.getElementById('filter-sort').value = 'box';
@@ -674,19 +752,104 @@ function populateBoxSelect(selectedId = '') {
   ].join('');
 }
 
+function readItemFormSnapshot() {
+  const diamVal = document.getElementById('field-diameter')?.value ?? '';
+  const lenVal = document.getElementById('field-length')?.value ?? '';
+  return {
+    category: document.getElementById('field-category')?.value || 'skrutka',
+    usage: document.getElementById('field-usage')?.value || '',
+    threadSize: document.getElementById('field-thread')?.value.trim() || '',
+    diameterMm: diamVal !== '' && Number.isFinite(Number(diamVal)) ? Number(diamVal) : null,
+    lengthMm: lenVal !== '' && Number.isFinite(Number(lenVal)) ? Number(lenVal) : null,
+    headType: document.getElementById('field-head')?.value.trim() || '',
+    driveType: document.getElementById('field-drive')?.value.trim() || '',
+    material: document.getElementById('field-material')?.value.trim() || '',
+    finish: document.getElementById('field-finish')?.value.trim() || ''
+  };
+}
+
+function syncAutoItemName(force = false) {
+  if (!force && !state.nameAutoMode) return;
+  const nameInput = document.getElementById('field-name');
+  if (!nameInput) return;
+  nameInput.value = buildAutoItemName(readItemFormSnapshot());
+}
+
+function setNameAutoMode(enabled) {
+  state.nameAutoMode = enabled;
+  document.getElementById('btn-auto-name')?.classList.toggle('hidden', enabled);
+}
+
+function refreshDriveChipsForDiameter(diameterMm) {
+  const options = getDriveOptionsForDiameter(diameterMm);
+  fillQuickChips('drive-quick-chips', 'field-drive', options, (v) => String(v), () => {
+    syncAutoItemName();
+  });
+}
+
+function syncFromThreadInput({ updateDrive = true } = {}) {
+  const raw = document.getElementById('field-thread')?.value || '';
+  const parsed = parseThreadSpec(raw);
+  const diamInput = document.getElementById('field-diameter');
+  const lenInput = document.getElementById('field-length');
+  const driveInput = document.getElementById('field-drive');
+  const usageSelect = document.getElementById('field-usage');
+  const category = document.getElementById('field-category')?.value || 'skrutka';
+  const headType = document.getElementById('field-head')?.value || '';
+
+  if (parsed.diameterMm != null && diamInput) {
+    diamInput.value = parsed.diameterMm;
+  }
+  if (parsed.lengthMm != null && lenInput) {
+    lenInput.value = parsed.lengthMm;
+  }
+  if (parsed.isMetric && usageSelect && !usageSelect.value && category === 'skrutka') {
+    usageSelect.value = 'metricke';
+  }
+
+  const effDiameter = parsed.diameterMm ?? (diamInput?.value !== '' ? Number(diamInput.value) : null);
+  refreshDriveChipsForDiameter(effDiameter);
+
+  if (updateDrive && effDiameter && driveInput) {
+    const suggested = suggestDriveForDiameter(effDiameter, {
+      headType,
+      currentDrive: driveInput.value,
+      usage: usageSelect?.value || '',
+      category,
+      isMetric: parsed.isMetric
+    });
+    if (suggested) driveInput.value = suggested;
+  }
+
+  syncAutoItemName();
+}
+
+function pickDefaultThreadGroup(category, usage = '') {
+  if (category === 'matica' || category === 'podlozka') return 'metricke';
+  if (category === 'hmozdinka') return usage === 'sadrokarton' ? 'sadrokarton' : 'murivo';
+  if (usage === 'metricke') return 'metricke_dlzky';
+  if (usage === 'drevo' || usage === 'exterier') return 'drevo';
+  if (usage === 'plech') return 'plech';
+  if (usage === 'sadrokarton') return 'sadrokarton';
+  if (usage === 'murivo') return 'murivo';
+  return 'metricke_dlzky';
+}
+
 function prepareItemModalForm(item = null) {
   cancelActiveAiRequest();
   document.getElementById('item-form').reset();
   document.getElementById('modal-item-title').textContent = item ? 'Upraviť položku' : 'Pridať položku';
   document.getElementById('field-id').value = item?.id || '';
-  document.getElementById('field-category').value = item?.category || 'skrutka';
+  const cat = item?.category || 'skrutka';
+  const inferredUsage = item?.usage || (item ? getItemUsages(item)[0] || '' : '');
+  document.getElementById('field-category').value = cat;
+  document.getElementById('field-usage').value = inferredUsage;
   document.getElementById('field-name').value = item?.name || '';
   document.getElementById('field-thread').value = item?.threadSize || '';
   document.getElementById('field-diameter').value = item?.diameterMm ?? '';
   document.getElementById('field-length').value = item?.lengthMm ?? '';
   document.getElementById('field-head').value = item?.headType || '';
   document.getElementById('field-drive').value = item?.driveType || '';
-  document.getElementById('field-standard').value = item?.standard || '';
   document.getElementById('field-material').value = item?.material || '';
   document.getElementById('field-finish').value = item?.finish || '';
   document.getElementById('field-qty').value = item?.qty ?? 0;
@@ -694,6 +857,18 @@ function prepareItemModalForm(item = null) {
   document.getElementById('field-notes').value = item?.notes || '';
   document.getElementById('ai-hint-input').value = '';
   populateBoxSelect(item?.boxId || '');
+
+  state.activeThreadGroup = pickDefaultThreadGroup(cat, inferredUsage);
+  renderThreadPresetSelector();
+  refreshDriveChipsForDiameter(item?.diameterMm ?? null);
+
+  if (!item) {
+    setNameAutoMode(true);
+    syncAutoItemName(true);
+  } else {
+    const autoName = buildAutoItemName(readItemFormSnapshot());
+    setNameAutoMode(!item.name || item.name.trim() === autoName);
+  }
 
   state.currentPhoto = item?.photo || '';
   state.currentAiImage = item?.photo
@@ -706,7 +881,7 @@ function prepareItemModalForm(item = null) {
   setAiBadge('', '');
   clearAiCatalogMatch();
   document.getElementById('btn-delete-item').classList.toggle('hidden', !item);
-  renderTemplatePresets(document.getElementById('field-category').value);
+  renderTemplatePresets(cat);
   openModal('modal-item');
 }
 
@@ -875,7 +1050,9 @@ async function runAiIdentify() {
       document.getElementById('field-category').value = data.category;
       renderTemplatePresets(data.category);
     }
-    if (data.name) document.getElementById('field-name').value = data.name;
+    if (data.usage !== undefined) {
+      document.getElementById('field-usage').value = data.usage || '';
+    }
     if (data.threadSize) document.getElementById('field-thread').value = data.threadSize;
     if (data.diameterMm) document.getElementById('field-diameter').value = data.diameterMm;
     if (data.lengthMm) document.getElementById('field-length').value = data.lengthMm;
@@ -883,9 +1060,21 @@ async function runAiIdentify() {
     if (data.driveType) document.getElementById('field-drive').value = data.driveType;
     if (data.material) document.getElementById('field-material').value = data.material;
     if (data.finish) document.getElementById('field-finish').value = data.finish;
-    if (data.standard) document.getElementById('field-standard').value = data.standard;
     if (data.estimatedCount && Number(document.getElementById('field-qty').value) === 0) {
       document.getElementById('field-qty').value = data.estimatedCount;
+    }
+
+    state.activeThreadGroup = pickDefaultThreadGroup(
+      document.getElementById('field-category').value,
+      document.getElementById('field-usage').value
+    );
+    renderThreadPresetSelector();
+    syncFromThreadInput({ updateDrive: !data.driveType });
+    if (data.name) {
+      document.getElementById('field-name').value = data.name;
+      setNameAutoMode(true);
+    } else {
+      syncAutoItemName(true);
     }
 
     const matched = findBestCatalogMatch(data);
@@ -1202,6 +1391,30 @@ function printTable() {
   window.print();
 }
 
+function renderThreadPresetSelector() {
+  const tabsEl = document.getElementById('thread-group-tabs');
+  const chipsEl = document.getElementById('thread-quick-chips');
+  if (!tabsEl || !chipsEl) return;
+
+  const activeGroup =
+    THREAD_PRESET_GROUPS.find((g) => g.id === state.activeThreadGroup) || THREAD_PRESET_GROUPS[0];
+
+  tabsEl.innerHTML = THREAD_PRESET_GROUPS.map(
+    (g) => `<button type="button" class="preset-chip ${g.id === activeGroup.id ? 'active' : ''}" data-thread-grp="${escapeHtml(g.id)}">${escapeHtml(g.label)}</button>`
+  ).join('');
+
+  tabsEl.querySelectorAll('[data-thread-grp]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.activeThreadGroup = btn.dataset.threadGrp;
+      renderThreadPresetSelector();
+    });
+  });
+
+  fillQuickChips('thread-quick-chips', 'field-thread', activeGroup.presets, (v) => String(v), () => {
+    syncFromThreadInput({ updateDrive: true });
+  });
+}
+
 function renderTemplatePresets(category) {
   const container = document.getElementById('template-presets');
   if (!container) return;
@@ -1216,18 +1429,28 @@ function renderTemplatePresets(category) {
     btn.addEventListener('click', () => {
       const tpl = templates[Number(btn.dataset.tplIdx)];
       if (!tpl) return;
-      if (tpl.name) document.getElementById('field-name').value = tpl.name;
+      if (tpl.usage !== undefined) document.getElementById('field-usage').value = tpl.usage;
       if (tpl.headType !== undefined) document.getElementById('field-head').value = tpl.headType;
       if (tpl.driveType !== undefined) document.getElementById('field-drive').value = tpl.driveType;
-      if (tpl.standard !== undefined) document.getElementById('field-standard').value = tpl.standard;
       if (tpl.material !== undefined) document.getElementById('field-material').value = tpl.material;
       if (tpl.finish !== undefined) document.getElementById('field-finish').value = tpl.finish;
+      if (tpl.threadGroup) {
+        state.activeThreadGroup = tpl.threadGroup;
+        renderThreadPresetSelector();
+      }
+      setNameAutoMode(true);
+      const diam = document.getElementById('field-diameter')?.value;
+      if (diam !== '' && Number(diam) > 0) {
+        syncFromThreadInput({ updateDrive: true });
+      } else {
+        syncAutoItemName(true);
+      }
       showToast(`Šablóna „${tpl.label}“ aplikovaná.`);
     });
   });
 }
 
-function fillQuickChips(containerId, targetInputId, values, formatLabel = (v) => String(v)) {
+function fillQuickChips(containerId, targetInputId, values, formatLabel = (v) => String(v), onSelect = null) {
   const container = document.getElementById(containerId);
   if (!container) return;
   container.innerHTML = values
@@ -1240,6 +1463,7 @@ function fillQuickChips(containerId, targetInputId, values, formatLabel = (v) =>
       const input = document.getElementById(targetInputId);
       if (input) {
         input.value = btn.dataset.chipVal;
+        if (typeof onSelect === 'function') onSelect(btn.dataset.chipVal);
         input.focus();
       }
     });
@@ -1248,27 +1472,93 @@ function fillQuickChips(containerId, targetInputId, values, formatLabel = (v) =>
 
 function populateDatalists() {
   document.getElementById('field-category').innerHTML = ITEM_CATEGORIES.map((c) => `<option value="${c.id}">${escapeHtml(c.label)}</option>`).join('');
+  document.getElementById('field-usage').innerHTML = [
+    `<option value="">— Automaticky / nešpecifikované —</option>`,
+    ...USAGE_OPTIONS.map((u) => `<option value="${u.id}">${escapeHtml(u.label)}</option>`)
+  ].join('');
+  document.getElementById('thread-list').innerHTML = ALL_THREAD_SUGGESTIONS.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
   document.getElementById('head-list').innerHTML = HEAD_SUGGESTIONS.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
   document.getElementById('drive-list').innerHTML = DRIVE_SUGGESTIONS.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
   document.getElementById('material-list').innerHTML = MATERIAL_SUGGESTIONS.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
   document.getElementById('finish-list').innerHTML = FINISH_SUGGESTIONS.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
 
-  fillQuickChips('thread-quick-chips', 'field-thread', THREAD_PRESETS);
-  fillQuickChips('length-quick-chips', 'field-length', LENGTH_PRESETS);
-  fillQuickChips('head-quick-chips', 'field-head', HEAD_SUGGESTIONS.slice(0, 5));
-  fillQuickChips('drive-quick-chips', 'field-drive', ['TX20', 'TX25', 'PZ2', 'PH2', 'Imbus', 'Kľúč 8', 'Kľúč 10', 'Kľúč 13', 'Kľúč 17']);
-  fillQuickChips('material-quick-chips', 'field-material', MATERIAL_SUGGESTIONS.slice(0, 5));
-  fillQuickChips('finish-quick-chips', 'field-finish', ['Zinok biely', 'Zinok žltý', 'Čiernená', 'Bez úpravy', 'Fosfátovaná (sadrokartón)'], (v) => v.replace(' (sadrokartón)', ''));
+  renderThreadPresetSelector();
+  fillQuickChips('length-quick-chips', 'field-length', LENGTH_PRESETS, (v) => String(v), (lenVal) => {
+    const threadInput = document.getElementById('field-thread');
+    if (threadInput && threadInput.value.trim()) {
+      const cur = threadInput.value.trim();
+      if (cur.endsWith('×') || cur.endsWith('x')) {
+        threadInput.value = `${cur.slice(0, -1)}×${lenVal}`;
+      } else if (/^M?\d+(?:[.,]\d+)?$/i.test(cur)) {
+        threadInput.value = `${cur}×${lenVal}`;
+      }
+    }
+    syncAutoItemName();
+  });
+  fillQuickChips('head-quick-chips', 'field-head', HEAD_SUGGESTIONS.slice(0, 5), (v) => String(v), () => {
+    syncFromThreadInput({ updateDrive: true });
+  });
+  refreshDriveChipsForDiameter(null);
+  fillQuickChips('material-quick-chips', 'field-material', MATERIAL_SUGGESTIONS.slice(0, 5), (v) => String(v), () => {
+    syncAutoItemName();
+  });
+  fillQuickChips(
+    'finish-quick-chips',
+    'field-finish',
+    ['Zinok biely', 'Zinok žltý', 'Čiernená', 'Bez úpravy', 'Fosfátovaná (sadrokartón)'],
+    (v) => v.replace(' (sadrokartón)', ''),
+    () => syncAutoItemName()
+  );
   fillQuickChips('qty-quick-chips', 'field-qty', QTY_PRESETS);
 
   document.getElementById('field-category').addEventListener('change', (e) => {
-    renderTemplatePresets(e.target.value);
+    const cat = e.target.value;
+    renderTemplatePresets(cat);
+    state.activeThreadGroup = pickDefaultThreadGroup(cat, document.getElementById('field-usage').value);
+    renderThreadPresetSelector();
+    syncFromThreadInput({ updateDrive: true });
+  });
+  document.getElementById('field-usage').addEventListener('change', (e) => {
+    state.activeThreadGroup = pickDefaultThreadGroup(document.getElementById('field-category').value, e.target.value);
+    renderThreadPresetSelector();
+    syncFromThreadInput({ updateDrive: true });
+  });
+  document.getElementById('field-thread').addEventListener('input', () => {
+    syncFromThreadInput({ updateDrive: true });
+  });
+  document.getElementById('field-diameter').addEventListener('input', () => {
+    const d = Number(document.getElementById('field-diameter').value);
+    refreshDriveChipsForDiameter(Number.isFinite(d) && d > 0 ? d : null);
+    if (Number.isFinite(d) && d > 0) {
+      const suggested = suggestDriveForDiameter(d, {
+        headType: document.getElementById('field-head').value,
+        currentDrive: document.getElementById('field-drive').value,
+        usage: document.getElementById('field-usage').value,
+        category: document.getElementById('field-category').value,
+        isMetric: /^m\d/i.test(document.getElementById('field-thread').value.trim())
+      });
+      if (suggested) document.getElementById('field-drive').value = suggested;
+    }
+    syncAutoItemName();
+  });
+  document.getElementById('field-length').addEventListener('input', () => syncAutoItemName());
+  document.getElementById('field-head').addEventListener('input', () => syncFromThreadInput({ updateDrive: true }));
+  document.getElementById('field-drive').addEventListener('input', () => syncAutoItemName());
+  document.getElementById('field-material').addEventListener('input', () => syncAutoItemName());
+  document.getElementById('field-finish').addEventListener('input', () => syncAutoItemName());
+  document.getElementById('field-name').addEventListener('input', (e) => {
+    const val = e.target.value.trim();
+    if (!val) setNameAutoMode(true);
+    else setNameAutoMode(false);
+  });
+  document.getElementById('btn-auto-name').addEventListener('click', () => {
+    setNameAutoMode(true);
+    syncAutoItemName(true);
   });
 }
 
 function normalizeKey(str) {
-  return String(str || '')
-    .toLowerCase()
+  return stripDiacritics(str)
     .replaceAll('×', 'x')
     .replaceAll(',', '.')
     .replace(/\s+/g, '');
@@ -1278,9 +1568,8 @@ function findBestCatalogMatch(rItem) {
   const rThread = normalizeKey(rItem.threadSize);
   const rStd = normalizeKey(rItem.standard);
   const rDrive = normalizeKey(rItem.driveType);
-  const rTokens = String(`${rItem.name || ''} ${rItem.rawText || ''}`)
-    .toLowerCase()
-    .split(/[^a-z0-9áäčďéíĺľňóôŕšťúýž]+/i)
+  const rTokens = stripDiacritics(`${rItem.name || ''} ${rItem.rawText || ''}`)
+    .split(/[^a-z0-9]+/i)
     .filter((t) => t.length >= 2);
 
   let bestItem = null;
@@ -1304,7 +1593,7 @@ function findBestCatalogMatch(rItem) {
     const cDrive = normalizeKey(cat.driveType);
     if (rDrive && cDrive && rDrive === cDrive) score += 2;
 
-    const cText = `${cat.name || ''} ${cat.material || ''} ${cat.finish || ''}`.toLowerCase();
+    const cText = stripDiacritics(`${cat.name || ''} ${cat.material || ''} ${cat.finish || ''}`);
     let tokenHits = 0;
     for (const tok of rTokens) {
       if (cText.includes(tok)) tokenHits += 1;
@@ -1623,6 +1912,7 @@ function bindEvents() {
     searchTimer = setTimeout(renderContent, 120);
   });
   document.getElementById('filter-box').addEventListener('change', (e) => { state.filters.boxId = e.target.value; state.visibleCount = PAGE_SIZE; renderContent(); });
+  document.getElementById('filter-thread')?.addEventListener('change', (e) => { state.filters.thread = e.target.value; state.visibleCount = PAGE_SIZE; renderContent(); });
   document.getElementById('filter-material').addEventListener('change', (e) => { state.filters.material = e.target.value; state.visibleCount = PAGE_SIZE; renderContent(); });
   document.getElementById('filter-sort').addEventListener('change', (e) => { state.filters.sort = e.target.value; renderContent(); });
 
@@ -1662,6 +1952,7 @@ function bindEvents() {
     if (!user || !state.activeStorageId) return;
 
     const id = document.getElementById('field-id').value.trim();
+    const existing = id ? state.items.find((i) => i.id === id) : null;
     const boxId = document.getElementById('field-box').value;
     const box = getBoxById(boxId);
     const now = Date.now();
@@ -1670,13 +1961,14 @@ function bindEvents() {
 
     const payload = {
       category: document.getElementById('field-category').value,
+      usage: document.getElementById('field-usage')?.value || '',
       name: document.getElementById('field-name').value.trim(),
       threadSize: document.getElementById('field-thread').value.trim(),
       diameterMm: diam !== '' ? Number(diam) : null,
       lengthMm: len !== '' ? Number(len) : null,
       headType: document.getElementById('field-head').value.trim(),
       driveType: document.getElementById('field-drive').value.trim(),
-      standard: document.getElementById('field-standard').value.trim(),
+      standard: existing?.standard || '',
       material: document.getElementById('field-material').value.trim(),
       finish: document.getElementById('field-finish').value.trim(),
       boxId: boxId || '',
@@ -1691,7 +1983,6 @@ function bindEvents() {
 
     try {
       if (id) {
-        const existing = state.items.find((i) => i.id === id);
         payload.createdByUid = existing?.createdByUid || user.uid;
         payload.createdAt = existing?.createdAt || now;
         await updateDoc(doc(db, 'storages', state.activeStorageId, 'items', id), payload);

@@ -62,13 +62,14 @@ service cloud.firestore {
     function validItem(data) {
       return data.keys().hasAll(['category', 'name', 'qty', 'createdByUid', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
-          'category', 'name', 'threadSize', 'diameterMm', 'lengthMm',
+          'category', 'name', 'usage', 'threadSize', 'diameterMm', 'lengthMm',
           'headType', 'driveType', 'material', 'finish', 'standard',
           'qty', 'minQty', 'boxId', 'boxCode', 'notes', 'photo',
           'createdByUid', 'updatedByEmail', 'createdAt', 'updatedAt'
         ]) &&
         data.category in ['skrutka', 'matica', 'podlozka', 'hmozdinka', 'ine'] &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (!('usage' in data) || data.usage in ['', 'drevo', 'metricke', 'plech', 'sadrokarton', 'murivo', 'exterier']) &&
         (!('threadSize' in data) || (data.threadSize is string && data.threadSize.size() <= 40)) &&
         (!('diameterMm' in data) || data.diameterMm == null || (data.diameterMm is number && data.diameterMm >= 0 && data.diameterMm <= 500)) &&
         (!('lengthMm' in data) || data.lengthMm == null || (data.lengthMm is number && data.lengthMm >= 0 && data.lengthMm <= 2000)) &&

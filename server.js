@@ -300,6 +300,10 @@ const IDENTIFY_SCHEMA = {
       type: 'STRING',
       enum: ['skrutka', 'matica', 'podlozka', 'hmozdinka', 'ine']
     },
+    usage: {
+      type: 'STRING',
+      enum: ['', 'drevo', 'metricke', 'plech', 'sadrokarton', 'murivo', 'exterier']
+    },
     name: { type: 'STRING' },
     threadSize: { type: 'STRING' },
     diameterMm: { type: 'NUMBER' },
@@ -316,6 +320,7 @@ const IDENTIFY_SCHEMA = {
   },
   required: [
     'category',
+    'usage',
     'name',
     'threadSize',
     'diameterMm',
@@ -456,9 +461,11 @@ async function handleIdentify(req, res) {
     });
 
     const allowedCats = new Set(['skrutka', 'matica', 'podlozka', 'hmozdinka', 'ine']);
+    const allowedUsages = new Set(['', 'drevo', 'metricke', 'plech', 'sadrokarton', 'murivo', 'exterier']);
     const dims = normalizeDimensions(parsed.threadSize, parsed.diameterMm, parsed.lengthMm);
     const result = {
       category: allowedCats.has(parsed.category) ? parsed.category : 'ine',
+      usage: allowedUsages.has(parsed.usage) ? parsed.usage : '',
       name: String(parsed.name || '').trim().slice(0, 120),
       threadSize: dims.threadSize,
       diameterMm: dims.diameterMm,

@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/icon.svg" />
-  <link rel="stylesheet" href="/src/style.css?v=1.3.0" />
+  <link rel="stylesheet" href="/src/style.css?v=1.4.0" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -104,7 +104,8 @@
       </div>
 
       <div id="category-pills" class="pill-strip" aria-label="Druh materiálu"></div>
-      <div id="thread-pills" class="pill-strip" aria-label="Rýchly filter závitu / priemeru"></div>
+      <div id="usage-pills" class="pill-strip" aria-label="Použitie skrutky a materiálu"></div>
+      <div id="material-pills" class="pill-strip" aria-label="Materiál a povrchová úprava"></div>
 
       <div id="advanced-filters" class="filter-grid hidden">
         <div class="field">
@@ -112,7 +113,11 @@
           <select id="filter-box" class="input"></select>
         </div>
         <div class="field">
-          <label for="filter-material">Materiál</label>
+          <label for="filter-thread">Závit / rozmer</label>
+          <select id="filter-thread" class="input"></select>
+        </div>
+        <div class="field">
+          <label for="filter-material">Materiál (detail)</label>
           <select id="filter-material" class="input"></select>
         </div>
         <div class="field">
@@ -140,7 +145,7 @@
 
     <footer class="app-footer no-print">
       <span>BoxySklad — evidencia spojovacieho materiálu</span>
-      <span class="dim-num">v1.3.0</span>
+      <span class="dim-num">v1.4.0</span>
     </footer>
   </div>
 
@@ -189,22 +194,37 @@
             <select id="field-category" required class="input"></select>
           </div>
           <div class="field">
-            <label for="field-name">Názov / popis *</label>
-            <input id="field-name" type="text" required maxlength="120" placeholder="napr. Skrutka do dreva zápustná, Matica samoisťovacia" class="input" />
+            <label for="field-usage">Použitie</label>
+            <select id="field-usage" class="input"></select>
           </div>
+        </div>
+
+        <div class="field">
+          <div class="field-label-row">
+            <label for="field-name">Názov / popis *</label>
+            <button id="btn-auto-name" type="button" class="link-btn hidden" title="Obnoviť automatický názov podľa parametrov">Obnoviť auto-názov</button>
+          </div>
+          <input id="field-name" type="text" required maxlength="120" placeholder="Automaticky sa doplní podľa parametrov…" class="input" />
         </div>
 
         <!-- Quick predefined templates for the selected category -->
         <div class="preset-box">
-          <div class="preset-label">Rýchle preddefinované šablóny (1 ťuknutie vyplní názov, normu a parametre)</div>
+          <div class="preset-label">Rýchle preddefinované šablóny (1 ťuknutie vyplní použitie, hlavu, drážku a materiál)</div>
           <div id="template-presets" class="preset-row"></div>
+        </div>
+
+        <!-- Thread selector with grouped presets -->
+        <div class="preset-box">
+          <div class="preset-label">Predvoľby závitu / označenia (automaticky vyplní priemer, dĺžku aj drážku/kľúč)</div>
+          <div id="thread-group-tabs" class="preset-row"></div>
+          <div id="thread-quick-chips" class="preset-row-inline"></div>
         </div>
 
         <div class="grid-3">
           <div class="field">
             <label for="field-thread">Závit / označenie</label>
-            <input id="field-thread" type="text" maxlength="40" placeholder="napr. M6, 4×40, 8×50" class="input mono" />
-            <div id="thread-quick-chips" class="preset-row-inline"></div>
+            <input id="field-thread" type="text" list="thread-list" maxlength="40" placeholder="napr. M6×30, 4×40, 8×50" class="input mono" />
+            <datalist id="thread-list"></datalist>
           </div>
           <div class="field">
             <label for="field-diameter">Priemer (mm)</label>
@@ -217,7 +237,7 @@
           </div>
         </div>
 
-        <div class="grid-3">
+        <div class="grid-2">
           <div class="field">
             <label for="field-head">Typ hlavy / tvar</label>
             <input id="field-head" type="text" list="head-list" maxlength="60" placeholder="napr. Zápustná" class="input" />
@@ -229,10 +249,6 @@
             <input id="field-drive" type="text" list="drive-list" maxlength="40" placeholder="napr. TX20, PZ2, Kľúč 10" class="input" />
             <datalist id="drive-list"></datalist>
             <div id="drive-quick-chips" class="preset-row-inline"></div>
-          </div>
-          <div class="field">
-            <label for="field-standard">Norma (DIN / ISO)</label>
-            <input id="field-standard" type="text" maxlength="40" placeholder="napr. DIN 933, DIN 125" class="input mono" />
           </div>
         </div>
 
@@ -384,6 +400,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <div id="print-sheet" class="print-only" aria-hidden="true"></div>
 
-  <script type="module" src="/src/main.js?v=1.3.0"></script>
+  <script type="module" src="/src/main.js?v=1.4.0"></script>
 </body>
 </html>
