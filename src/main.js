@@ -20,7 +20,7 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.4.0';
+} from './firebase.js?v=1.5.0';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -50,9 +50,20 @@ import {
   THREAD_PRESET_GROUPS,
   THREAD_PRESETS,
   USAGE_OPTIONS
-} from './schema.js?v=1.4.0';
+} from './schema.js?v=1.5.0';
 
-const PAGE_SIZE = 60;
+const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
+const DEFAULT_PAGE_SIZE = 25;
+
+function loadSavedPageSize() {
+  try {
+    const val = Number(localStorage.getItem('boxysklad_page_size'));
+    if (PAGE_SIZE_OPTIONS.includes(val)) return val;
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_PAGE_SIZE;
+}
 
 const state = {
   authReady: false,
@@ -62,7 +73,8 @@ const state = {
   boxes: [],
   items: [],
   view: 'table',
-  visibleCount: PAGE_SIZE,
+  page: 1,
+  pageSize: loadSavedPageSize(),
   filtersOpen: false,
   filters: {
     search: '',
@@ -88,6 +100,8 @@ let unsubItems = null;
 let toastTimer = null;
 let aiAbortController = null;
 let aiElapsedTimer = null;
+let boxByIdMap = new Map();
+let itemIndexMap = new Map();
 
 const redirected = normalizeLocalhostUrl();
 
@@ -105,7 +119,61 @@ function getActiveStorage() {
 }
 
 function getBoxById(id) {
-  return state.boxes.find((b) => b.id === id) || null;
+  return boxByIdMap.get(id) || null;
+}
+
+function rebuildSearchIndex() {
+  boxByIdMap = new Map(state.boxes.map((b) => [b.id, b]));
+  const nextIndex = new Map();
+
+  for (const item of state.items) {
+    const box = boxByIdMap.get(item.boxId);
+    const usages = getItemUsages(item);
+    const usageLabels = usages.map(getUsageLabel).join(' ');
+    const matGroups = new Set();
+    for (const g of MATERIAL_FILTER_GROUPS) {
+      if (matchesMaterialGroup(item, g.id)) matGroups.add(g.id);
+    }
+    const searchHay = stripDiacritics(
+      [
+        item.name,
+        getCategoryLabel(item.category),
+        usageLabels,
+        item.threadSize,
+        item.diameterMm != null ? `${item.diameterMm}mm` : '',
+        item.lengthMm != null ? `${item.lengthMm}mm` : '',
+        item.standard,
+        item.headType,
+        item.driveType,
+        item.material,
+        item.finish,
+        item.boxCode,
+        box?.code,
+        box?.name,
+        box?.zone,
+        item.notes
+      ]
+        .filter(Boolean)
+        .join(' ')
+    )
+      .replaceAll('×', 'x')
+      .replaceAll(',', '.');
+
+    const threadHay = stripDiacritics(`${item.threadSize || ''} ${item.diameterMm || ''}`)
+      .replaceAll('×', 'x')
+      .replaceAll(',', '.');
+
+    nextIndex.set(item.id, {
+      searchHay,
+      threadHay,
+      usages: new Set(usages),
+      matGroups,
+      materialNorm: stripDiacritics(item.material || ''),
+      isLow: (Number(item.qty) || 0) <= (Number(item.minQty) || 0)
+    });
+  }
+
+  itemIndexMap = nextIndex;
 }
 
 function cleanupSubcollections() {
@@ -143,6 +211,7 @@ function attachStorageSubcollections(storageId) {
       state.boxes = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (a.code || '').localeCompare(b.code || '', 'sk', { numeric: true }));
+      rebuildSearchIndex();
       renderAll();
     },
     (err) => {
@@ -155,6 +224,7 @@ function attachStorageSubcollections(storageId) {
     (snap) => {
       state.items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       state.lastError = null;
+      rebuildSearchIndex();
       renderAll();
     },
     (err) => {
@@ -177,6 +247,7 @@ function startAuthListener() {
       state.activeStorageId = null;
       state.boxes = [];
       state.items = [];
+      rebuildSearchIndex();
       renderAll();
       return;
     }
@@ -251,52 +322,43 @@ async function requireSignedIn() {
 function getFilteredItems() {
   const f = state.filters;
   const q = stripDiacritics(f.search.trim()).replaceAll('×', 'x').replaceAll(',', '.');
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : null;
+  const threadTarget = f.thread !== 'all'
+    ? stripDiacritics(f.thread).replaceAll('×', 'x').replaceAll(',', '.')
+    : '';
+  const materialTarget = f.material !== 'all' ? stripDiacritics(f.material) : '';
 
-  let list = state.items.filter((item) => {
+  const list = state.items.filter((item) => {
     if (f.category !== 'all' && item.category !== f.category) return false;
     if (f.boxId !== 'all' && item.boxId !== f.boxId) return false;
+
+    const idx = itemIndexMap.get(item.id);
     if (f.usage === '__low__') {
-      if ((Number(item.qty) || 0) > (Number(item.minQty) || 0)) return false;
+      if (idx ? !idx.isLow : (Number(item.qty) || 0) > (Number(item.minQty) || 0)) return false;
     } else if (f.usage !== 'all') {
-      if (!getItemUsages(item).includes(f.usage)) return false;
+      if (idx ? !idx.usages.has(f.usage) : !getItemUsages(item).includes(f.usage)) return false;
     }
-    if (f.materialGroup !== 'all' && !matchesMaterialGroup(item, f.materialGroup)) return false;
-    if (f.material !== 'all' && stripDiacritics(item.material || '') !== stripDiacritics(f.material)) return false;
-    if (f.thread !== 'all') {
-      const target = stripDiacritics(f.thread).replaceAll('×', 'x').replaceAll(',', '.');
-      const hay = stripDiacritics(`${item.threadSize || ''} ${item.diameterMm || ''}`).replaceAll('×', 'x').replaceAll(',', '.');
-      if (!hay.includes(target)) return false;
+
+    if (f.materialGroup !== 'all') {
+      if (idx ? !idx.matGroups.has(f.materialGroup) : !matchesMaterialGroup(item, f.materialGroup)) return false;
     }
-    if (q) {
-      const box = getBoxById(item.boxId);
-      const usageLabels = getItemUsages(item).map(getUsageLabel).join(' ');
-      const hay = stripDiacritics(
-        [
-          item.name,
-          getCategoryLabel(item.category),
-          usageLabels,
-          item.threadSize,
-          item.diameterMm != null ? `${item.diameterMm}mm` : '',
-          item.lengthMm != null ? `${item.lengthMm}mm` : '',
-          item.standard,
-          item.headType,
-          item.driveType,
-          item.material,
-          item.finish,
-          item.boxCode,
-          box?.code,
-          box?.name,
-          box?.zone,
-          item.notes
-        ]
-          .filter(Boolean)
-          .join(' ')
-      )
-        .replaceAll('×', 'x')
-        .replaceAll(',', '.');
-      const tokens = q.split(/\s+/).filter(Boolean);
-      for (const tok of tokens) {
-        if (!hay.includes(tok)) return false;
+
+    if (materialTarget) {
+      const matNorm = idx ? idx.materialNorm : stripDiacritics(item.material || '');
+      if (matNorm !== materialTarget) return false;
+    }
+
+    if (threadTarget) {
+      const hay = idx
+        ? idx.threadHay
+        : stripDiacritics(`${item.threadSize || ''} ${item.diameterMm || ''}`).replaceAll('×', 'x').replaceAll(',', '.');
+      if (!hay.includes(threadTarget)) return false;
+    }
+
+    if (tokens) {
+      const hay = idx ? idx.searchHay : stripDiacritics(item.name || '').replaceAll('×', 'x').replaceAll(',', '.');
+      for (let i = 0; i < tokens.length; i += 1) {
+        if (!hay.includes(tokens[i])) return false;
       }
     }
     return true;
@@ -346,27 +408,122 @@ function renderStats() {
   document.getElementById('stat-low').textContent = String(lowCount);
 }
 
+function updateAdvancedFilterButton() {
+  const btn = document.getElementById('btn-toggle-filters');
+  if (!btn) return;
+  const f = state.filters;
+  let advCount = 0;
+  if (f.boxId !== 'all') advCount += 1;
+  if (f.thread !== 'all') advCount += 1;
+  if (f.material !== 'all') advCount += 1;
+  btn.textContent = advCount > 0 ? `Filtre (${advCount})` : 'Filtre';
+}
+
+function renderActiveFiltersBar() {
+  const bar = document.getElementById('active-filters-bar');
+  if (!bar) return;
+  const f = state.filters;
+  const chips = [];
+
+  if (f.search.trim()) {
+    chips.push({ key: 'search', label: `Hľadanie: "${f.search.trim()}"` });
+  }
+  if (f.category !== 'all') {
+    chips.push({ key: 'category', label: `Druh: ${getCategoryLabel(f.category)}` });
+  }
+  if (f.usage === '__low__') {
+    chips.push({ key: 'usage', label: 'Stav: Dochádza' });
+  } else if (f.usage !== 'all') {
+    chips.push({ key: 'usage', label: `Použitie: ${getUsageLabel(f.usage)}` });
+  }
+  if (f.materialGroup !== 'all') {
+    const grp = MATERIAL_FILTER_GROUPS.find((g) => g.id === f.materialGroup);
+    chips.push({ key: 'materialGroup', label: `Materiál: ${grp?.label || f.materialGroup}` });
+  }
+  if (f.boxId !== 'all') {
+    const box = getBoxById(f.boxId);
+    chips.push({ key: 'boxId', label: `Box: ${box ? `${box.code} — ${box.name}` : f.boxId}` });
+  }
+  if (f.thread !== 'all') {
+    chips.push({ key: 'thread', label: `Závit: ${f.thread}` });
+  }
+  if (f.material !== 'all') {
+    chips.push({ key: 'material', label: `Presný materiál: ${f.material}` });
+  }
+
+  if (chips.length === 0) {
+    bar.innerHTML = '';
+    bar.classList.add('hidden');
+    return;
+  }
+
+  bar.classList.remove('hidden');
+  bar.innerHTML = [
+    ...chips.map(
+      (c) => `<button type="button" class="active-filter-chip" data-clear-filter="${escapeHtml(c.key)}"><span>${escapeHtml(c.label)}</span><span aria-hidden="true">×</span></button>`
+    ),
+    `<button type="button" class="active-filter-clear" id="btn-clear-all-chips">Zrušiť všetko</button>`
+  ].join('');
+
+  bar.querySelectorAll('[data-clear-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.clearFilter;
+      if (key === 'search') {
+        state.filters.search = '';
+        const input = document.getElementById('search-input');
+        if (input) input.value = '';
+      } else {
+        state.filters[key] = 'all';
+      }
+      state.page = 1;
+      renderPillsAndSelects();
+      renderContent();
+      bindPillEvents();
+    });
+  });
+
+  const clearAllBtn = bar.querySelector('#btn-clear-all-chips');
+  if (clearAllBtn) {
+    clearAllBtn.addEventListener('click', resetFilters);
+  }
+}
+
 function renderPillsAndSelects() {
   const catCounts = { all: state.items.length };
   const usageCounts = {};
   const matGroupCounts = {};
-  state.items.forEach((i) => {
+  let lowCount = 0;
+  const activeCat = state.filters.category;
+
+  for (const i of state.items) {
     catCounts[i.category] = (catCounts[i.category] || 0) + 1;
-    getItemUsages(i).forEach((u) => {
-      usageCounts[u] = (usageCounts[u] || 0) + 1;
-    });
-    MATERIAL_FILTER_GROUPS.forEach((g) => {
-      if (matchesMaterialGroup(i, g.id)) {
-        matGroupCounts[g.id] = (matGroupCounts[g.id] || 0) + 1;
-      }
-    });
-  });
+    if (activeCat !== 'all' && i.category !== activeCat) continue;
+    const idx = itemIndexMap.get(i.id);
+    if (idx) {
+      if (idx.isLow) lowCount += 1;
+      idx.usages.forEach((u) => {
+        usageCounts[u] = (usageCounts[u] || 0) + 1;
+      });
+      idx.matGroups.forEach((g) => {
+        matGroupCounts[g] = (matGroupCounts[g] || 0) + 1;
+      });
+    } else {
+      if ((Number(i.qty) || 0) <= (Number(i.minQty) || 0)) lowCount += 1;
+      getItemUsages(i).forEach((u) => {
+        usageCounts[u] = (usageCounts[u] || 0) + 1;
+      });
+      MATERIAL_FILTER_GROUPS.forEach((g) => {
+        if (matchesMaterialGroup(i, g.id)) {
+          matGroupCounts[g.id] = (matGroupCounts[g.id] || 0) + 1;
+        }
+      });
+    }
+  }
 
   document.getElementById('category-pills').innerHTML = CATEGORIES.map(
     (c) => `<button type="button" data-cat="${c.id}" class="pill ${state.filters.category === c.id ? 'active' : ''}">${escapeHtml(c.label)} <span class="pill-count dim-num">(${catCounts[c.id] || 0})</span></button>`
   ).join('');
 
-  const lowCount = state.items.filter((i) => (Number(i.qty) || 0) <= (Number(i.minQty) || 0)).length;
   document.getElementById('usage-pills').innerHTML = [
     `<button type="button" data-usage="all" class="pill ${state.filters.usage === 'all' ? 'active' : ''}">Všetky použitia</button>`,
     ...USAGE_OPTIONS.map(
@@ -409,6 +566,57 @@ function renderPillsAndSelects() {
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', String(active));
   });
+
+  updateAdvancedFilterButton();
+  renderActiveFiltersBar();
+}
+
+function buildPageList(current, total) {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, idx) => idx + 1);
+  }
+  const pages = [1];
+  const left = Math.max(2, current - 1);
+  const right = Math.min(total - 1, current + 1);
+  if (left > 2) pages.push('…');
+  for (let p = left; p <= right; p += 1) pages.push(p);
+  if (right < total - 1) pages.push('…');
+  pages.push(total);
+  return pages;
+}
+
+function renderPaginationBar(totalItems, totalPages, startIdx, endIdx) {
+  const pageList = buildPageList(state.page, totalPages);
+  const navButtons = totalPages > 1
+    ? `
+      <div class="pagination-controls" role="navigation" aria-label="Stránkovanie">
+        <button type="button" class="page-btn" data-page="1" ${state.page <= 1 ? 'disabled' : ''} title="Prvá strana" aria-label="Prvá strana">«</button>
+        <button type="button" class="page-btn" data-page="${state.page - 1}" ${state.page <= 1 ? 'disabled' : ''} title="Predchádzajúca strana" aria-label="Predchádzajúca strana">‹</button>
+        ${pageList
+          .map((p) =>
+            p === '…'
+              ? `<span class="page-ellipsis" aria-hidden="true">…</span>`
+              : `<button type="button" class="page-btn ${p === state.page ? 'active' : ''}" data-page="${p}" ${p === state.page ? 'aria-current="page"' : ''}>${p}</button>`
+          )
+          .join('')}
+        <button type="button" class="page-btn" data-page="${state.page + 1}" ${state.page >= totalPages ? 'disabled' : ''} title="Ďalšia strana" aria-label="Ďalšia strana">›</button>
+        <button type="button" class="page-btn" data-page="${totalPages}" ${state.page >= totalPages ? 'disabled' : ''} title="Posledná strana" aria-label="Posledná strana">»</button>
+      </div>
+    `
+    : '';
+
+  return `
+    <div class="pagination-bar no-print">
+      <div class="pagination-info dim-num">Zobrazené ${startIdx + 1}–${endIdx} z ${totalItems}</div>
+      ${navButtons}
+      <label class="page-size-wrap">
+        <span>Na stranu:</span>
+        <select id="page-size-select" class="input page-size-select" aria-label="Počet položiek na stranu">
+          ${PAGE_SIZE_OPTIONS.map((n) => `<option value="${n}" ${state.pageSize === n ? 'selected' : ''}>${n}</option>`).join('')}
+        </select>
+      </label>
+    </div>
+  `;
 }
 
 function renderItemCard(item) {
@@ -480,9 +688,20 @@ function renderContent() {
   syncStatus.innerHTML = `<span class="status-dot online"></span><span>Synchronizované · ${escapeHtml(state.user.email || '')}</span>`;
 
   const allFiltered = getFilteredItems();
-  const visible = allFiltered.slice(0, state.visibleCount);
+  const totalItems = allFiltered.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / state.pageSize));
+  if (state.page > totalPages) state.page = totalPages;
+  if (state.page < 1) state.page = 1;
+  const startIdx = (state.page - 1) * state.pageSize;
+  const endIdx = Math.min(totalItems, startIdx + state.pageSize);
+  const visible = allFiltered.slice(startIdx, endIdx);
   const totalPieces = allFiltered.reduce((s, i) => s + (Number(i.qty) || 0), 0);
-  summary.textContent = `Zobrazených ${visible.length} z ${allFiltered.length} položiek · ${totalPieces} ks`;
+
+  if (totalItems === 0) {
+    summary.textContent = '0 položiek';
+  } else {
+    summary.textContent = `Zobrazené ${startIdx + 1}–${endIdx} z ${totalItems} položiek · ${totalPieces} ks${totalPages > 1 ? ` · Strana ${state.page}/${totalPages}` : ''}`;
+  }
 
   if (state.items.length === 0) {
     container.innerHTML = `
@@ -502,7 +721,7 @@ function renderContent() {
     return;
   }
 
-  if (allFiltered.length === 0) {
+  if (totalItems === 0) {
     container.innerHTML = `
       <div class="empty-state">
         <h2>Žiadna položka nevyhovuje filtrom</h2>
@@ -518,7 +737,7 @@ function renderContent() {
   if (state.view === 'table') {
     html = `
       <div class="table-toolbar no-print">
-        <span class="subtitle dim-num">${allFiltered.length} pol. · ${totalPieces} ks</span>
+        <span class="subtitle dim-num">${totalItems} pol. · ${totalPieces} ks</span>
         <button id="btn-print-table" type="button" class="btn btn-secondary btn-sm">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>
           <span>Vytlačiť tabuľku</span>
@@ -599,16 +818,7 @@ function renderContent() {
     html = `<div class="cards-grid">${visible.map(renderItemCard).join('')}</div>`;
   }
 
-  if (allFiltered.length > visible.length) {
-    const remaining = allFiltered.length - visible.length;
-    html += `
-      <div class="load-more-wrap">
-        <button id="btn-load-more" type="button" class="btn btn-secondary">
-          Načítať ďalšie (${Math.min(PAGE_SIZE, remaining)} z ${remaining})
-        </button>
-      </div>
-    `;
-  }
+  html += renderPaginationBar(totalItems, totalPages, startIdx, endIdx);
 
   container.innerHTML = html;
   bindContentEvents(container);
@@ -642,10 +852,32 @@ function bindContentEvents(container) {
   });
   const printBtn = container.querySelector('#btn-print-table');
   if (printBtn) printBtn.addEventListener('click', printTable);
-  const moreBtn = container.querySelector('#btn-load-more');
-  if (moreBtn) {
-    moreBtn.addEventListener('click', () => {
-      state.visibleCount += PAGE_SIZE;
+
+  container.querySelectorAll('[data-page]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = Number(btn.dataset.page);
+      if (!Number.isFinite(target) || target === state.page) return;
+      state.page = target;
+      renderContent();
+      const summaryEl = document.getElementById('results-summary');
+      if (summaryEl) {
+        summaryEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    });
+  });
+
+  const pageSizeSelect = container.querySelector('#page-size-select');
+  if (pageSizeSelect) {
+    pageSizeSelect.addEventListener('change', (e) => {
+      const val = Number(e.target.value);
+      if (!PAGE_SIZE_OPTIONS.includes(val)) return;
+      state.pageSize = val;
+      state.page = 1;
+      try {
+        localStorage.setItem('boxysklad_page_size', String(val));
+      } catch {
+        // ignore storage errors
+      }
       renderContent();
     });
   }
@@ -663,8 +895,9 @@ function renderAll() {
 function bindPillEvents() {
   document.querySelectorAll('[data-cat]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.filters.category = btn.dataset.cat;
-      state.visibleCount = PAGE_SIZE;
+      const val = btn.dataset.cat;
+      state.filters.category = state.filters.category === val && val !== 'all' ? 'all' : val;
+      state.page = 1;
       renderPillsAndSelects();
       renderContent();
       bindPillEvents();
@@ -672,8 +905,9 @@ function bindPillEvents() {
   });
   document.querySelectorAll('[data-usage]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.filters.usage = btn.dataset.usage;
-      state.visibleCount = PAGE_SIZE;
+      const val = btn.dataset.usage;
+      state.filters.usage = state.filters.usage === val && val !== 'all' ? 'all' : val;
+      state.page = 1;
       renderPillsAndSelects();
       renderContent();
       bindPillEvents();
@@ -681,8 +915,9 @@ function bindPillEvents() {
   });
   document.querySelectorAll('[data-mat-group]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.filters.materialGroup = btn.dataset.matGroup;
-      state.visibleCount = PAGE_SIZE;
+      const val = btn.dataset.matGroup;
+      state.filters.materialGroup = state.filters.materialGroup === val && val !== 'all' ? 'all' : val;
+      state.page = 1;
       renderPillsAndSelects();
       renderContent();
       bindPillEvents();
@@ -701,7 +936,7 @@ function resetFilters() {
     material: 'all',
     sort: 'box'
   };
-  state.visibleCount = PAGE_SIZE;
+  state.page = 1;
   document.getElementById('search-input').value = '';
   document.getElementById('filter-sort').value = 'box';
   renderAll();
@@ -1905,16 +2140,53 @@ function bindEvents() {
   document.getElementById('btn-reset-filters').addEventListener('click', resetFilters);
 
   let searchTimer;
-  document.getElementById('search-input').addEventListener('input', (e) => {
+  const searchInput = document.getElementById('search-input');
+  searchInput.addEventListener('input', (e) => {
     state.filters.search = e.target.value;
-    state.visibleCount = PAGE_SIZE;
+    state.page = 1;
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(renderContent, 120);
+    searchTimer = setTimeout(() => {
+      renderActiveFiltersBar();
+      renderContent();
+    }, 120);
   });
-  document.getElementById('filter-box').addEventListener('change', (e) => { state.filters.boxId = e.target.value; state.visibleCount = PAGE_SIZE; renderContent(); });
-  document.getElementById('filter-thread')?.addEventListener('change', (e) => { state.filters.thread = e.target.value; state.visibleCount = PAGE_SIZE; renderContent(); });
-  document.getElementById('filter-material').addEventListener('change', (e) => { state.filters.material = e.target.value; state.visibleCount = PAGE_SIZE; renderContent(); });
-  document.getElementById('filter-sort').addEventListener('change', (e) => { state.filters.sort = e.target.value; renderContent(); });
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && searchInput.value) {
+      e.preventDefault();
+      clearTimeout(searchTimer);
+      searchInput.value = '';
+      state.filters.search = '';
+      state.page = 1;
+      renderActiveFiltersBar();
+      renderContent();
+    }
+  });
+  document.getElementById('filter-box').addEventListener('change', (e) => {
+    state.filters.boxId = e.target.value;
+    state.page = 1;
+    updateAdvancedFilterButton();
+    renderActiveFiltersBar();
+    renderContent();
+  });
+  document.getElementById('filter-thread')?.addEventListener('change', (e) => {
+    state.filters.thread = e.target.value;
+    state.page = 1;
+    updateAdvancedFilterButton();
+    renderActiveFiltersBar();
+    renderContent();
+  });
+  document.getElementById('filter-material').addEventListener('change', (e) => {
+    state.filters.material = e.target.value;
+    state.page = 1;
+    updateAdvancedFilterButton();
+    renderActiveFiltersBar();
+    renderContent();
+  });
+  document.getElementById('filter-sort').addEventListener('change', (e) => {
+    state.filters.sort = e.target.value;
+    state.page = 1;
+    renderContent();
+  });
 
   // Photo & AI
   document.getElementById('field-photo-camera').addEventListener('change', (e) => {
