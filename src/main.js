@@ -20,7 +20,7 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.5.0';
+} from './firebase.js?v=1.5.1';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -50,7 +50,7 @@ import {
   THREAD_PRESET_GROUPS,
   THREAD_PRESETS,
   USAGE_OPTIONS
-} from './schema.js?v=1.5.0';
+} from './schema.js?v=1.5.1';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -1595,17 +1595,19 @@ function printTable() {
       <div class="print-table-meta">Vytlačené: ${escapeHtml(dt)} · ${items.length} položiek · ${totalPcs} ks</div>
     </div>
     <table class="print-sheet-table">
-      <thead><tr><th>Box</th><th>Názov</th><th>Rozmer / norma</th><th>Hlava / drážka</th><th>Materiál</th><th>Ks</th><th>Poznámka</th></tr></thead>
+      <thead><tr><th>Box</th><th>Názov</th><th>Rozmer / norma</th><th>Hlava / drážka</th><th>Materiál</th><th class="num">Ks</th><th>Poznámka</th></tr></thead>
       <tbody>
         ${items.map((i) => {
           const box = getBoxById(i.boxId);
+          const boxLabel = [box?.code || i.boxCode || '—', box?.zone].filter(Boolean).join(' · ');
+          const catLabel = getCategoryLabel(i.category);
           return `<tr>
-            <td class="mono"><strong>${escapeHtml(box?.code || i.boxCode || '—')}</strong>${box?.zone ? `<div class="sub">${escapeHtml(box.zone)}</div>` : ''}</td>
-            <td><strong>${escapeHtml(i.name)}</strong><div class="sub">${escapeHtml(getCategoryLabel(i.category))}</div></td>
+            <td class="mono"><strong>${escapeHtml(boxLabel)}</strong></td>
+            <td><strong>${escapeHtml(i.name)}</strong>${catLabel ? ` <span class="sub">· ${escapeHtml(catLabel)}</span>` : ''}</td>
             <td class="mono">${escapeHtml(formatSpec(i))}</td>
-            <td>${escapeHtml([i.headType, i.driveType].filter(Boolean).join(' · '))}</td>
-            <td>${escapeHtml([i.material, i.finish].filter(Boolean).join(' / '))}</td>
-            <td class="mono"><strong>${i.qty} ks</strong></td>
+            <td class="nowrap">${escapeHtml([i.headType, i.driveType].filter(Boolean).join(' · '))}</td>
+            <td class="nowrap">${escapeHtml([i.material, i.finish].filter(Boolean).join(' / '))}</td>
+            <td class="mono num"><strong>${i.qty} ks</strong></td>
             <td>${escapeHtml(i.notes || '')}</td>
           </tr>`;
         }).join('')}
