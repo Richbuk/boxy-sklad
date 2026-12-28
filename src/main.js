@@ -20,7 +20,7 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.5.1';
+} from './firebase.js?v=1.5.2';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -50,7 +50,7 @@ import {
   THREAD_PRESET_GROUPS,
   THREAD_PRESETS,
   USAGE_OPTIONS
-} from './schema.js?v=1.5.1';
+} from './schema.js?v=1.5.2';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -330,7 +330,11 @@ function getFilteredItems() {
 
   const list = state.items.filter((item) => {
     if (f.category !== 'all' && item.category !== f.category) return false;
-    if (f.boxId !== 'all' && item.boxId !== f.boxId) return false;
+    if (f.boxId === '__unassigned__') {
+      if (item.boxId && boxByIdMap.has(item.boxId)) return false;
+    } else if (f.boxId !== 'all' && item.boxId !== f.boxId) {
+      return false;
+    }
 
     const idx = itemIndexMap.get(item.id);
     if (f.usage === '__low__') {
@@ -440,7 +444,9 @@ function renderActiveFiltersBar() {
     const grp = MATERIAL_FILTER_GROUPS.find((g) => g.id === f.materialGroup);
     chips.push({ key: 'materialGroup', label: `Materiál: ${grp?.label || f.materialGroup}` });
   }
-  if (f.boxId !== 'all') {
+  if (f.boxId === '__unassigned__') {
+    chips.push({ key: 'boxId', label: 'Box: Bez boxu' });
+  } else if (f.boxId !== 'all') {
     const box = getBoxById(f.boxId);
     chips.push({ key: 'boxId', label: `Box: ${box ? `${box.code} — ${box.name}` : f.boxId}` });
   }
@@ -539,10 +545,45 @@ function renderPillsAndSelects() {
     )
   ].join('');
 
+  const boxCounts = new Map();
+  let unassignedCount = 0;
+  for (const i of state.items) {
+    if (i.boxId && boxByIdMap.has(i.boxId)) {
+      boxCounts.set(i.boxId, (boxCounts.get(i.boxId) || 0) + 1);
+    } else {
+      unassignedCount += 1;
+    }
+  }
+
   document.getElementById('filter-box').innerHTML = [
     `<option value="all">Všetky boxy</option>`,
-    ...state.boxes.map((b) => `<option value="${escapeHtml(b.id)}" ${state.filters.boxId === b.id ? 'selected' : ''}>${escapeHtml(b.code)} — ${escapeHtml(b.name)}</option>`)
+    ...state.boxes.map((b) => `<option value="${escapeHtml(b.id)}" ${state.filters.boxId === b.id ? 'selected' : ''}>${escapeHtml(b.code)} — ${escapeHtml(b.name)} (${boxCounts.get(b.id) || 0})</option>`),
+    ...(unassignedCount > 0
+      ? [`<option value="__unassigned__" ${state.filters.boxId === '__unassigned__' ? 'selected' : ''}>Bez boxu (${unassignedCount})</option>`]
+      : [])
   ].join('');
+
+  const boxPillsEl = document.getElementById('box-pills');
+  if (boxPillsEl) {
+    const showBoxPills = state.view === 'boxes' || state.filters.boxId !== 'all';
+    boxPillsEl.classList.toggle('hidden', !showBoxPills);
+    if (showBoxPills) {
+      boxPillsEl.innerHTML = [
+        `<button type="button" data-box-pill="all" class="pill ${state.filters.boxId === 'all' ? 'active' : ''}">Všetky boxy <span class="pill-count dim-num">(${state.items.length})</span></button>`,
+        ...state.boxes.map((b) => {
+          const count = boxCounts.get(b.id) || 0;
+          const label = [b.code, b.name].filter(Boolean).join(' — ');
+          const zonePart = b.zone ? ` · ${b.zone}` : '';
+          return `<button type="button" data-box-pill="${escapeHtml(b.id)}" class="pill ${state.filters.boxId === b.id ? 'active' : ''}" title="${escapeHtml(`${label}${zonePart}`)}"><span class="box-pill-dot" style="background:${escapeHtml(b.color || '#1d4ed8')}"></span><span class="mono">${escapeHtml(b.code)}</span> ${escapeHtml(b.name)}${b.zone ? ` <span class="pill-count">${escapeHtml(b.zone)}</span>` : ''} <span class="pill-count dim-num">(${count})</span></button>`;
+        }),
+        ...(unassignedCount > 0
+          ? [`<button type="button" data-box-pill="__unassigned__" class="pill ${state.filters.boxId === '__unassigned__' ? 'active' : ''}">Bez boxu <span class="pill-count dim-num">(${unassignedCount})</span></button>`]
+          : [])
+      ].join('');
+    } else {
+      boxPillsEl.innerHTML = '';
+    }
+  }
 
   const threadSelect = document.getElementById('filter-thread');
   if (threadSelect) {
@@ -917,6 +958,16 @@ function bindPillEvents() {
     btn.addEventListener('click', () => {
       const val = btn.dataset.matGroup;
       state.filters.materialGroup = state.filters.materialGroup === val && val !== 'all' ? 'all' : val;
+      state.page = 1;
+      renderPillsAndSelects();
+      renderContent();
+      bindPillEvents();
+    });
+  });
+  document.querySelectorAll('[data-box-pill]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = btn.dataset.boxPill;
+      state.filters.boxId = state.filters.boxId === val && val !== 'all' ? 'all' : val;
       state.page = 1;
       renderPillsAndSelects();
       renderContent();
@@ -1369,8 +1420,36 @@ async function handlePhotoAndIdentify(file) {
   await runAiIdentify();
 }
 
+function resetBoxForm() {
+  const form = document.getElementById('box-form');
+  const editId = document.getElementById('box-edit-id');
+  const submitBtn = document.getElementById('btn-box-submit');
+  const cancelBtn = document.getElementById('btn-cancel-box-edit');
+  const colorInput = document.getElementById('box-color');
+  const lastColor = colorInput?.value || '#1d4ed8';
+  if (form) form.reset();
+  if (editId) editId.value = '';
+  if (colorInput) colorInput.value = lastColor;
+  if (submitBtn) submitBtn.textContent = 'Pridať nový box';
+  if (cancelBtn) cancelBtn.classList.add('hidden');
+}
+
+function startEditBox(box) {
+  if (!box) return;
+  document.getElementById('box-edit-id').value = box.id;
+  document.getElementById('box-code').value = box.code || '';
+  document.getElementById('box-name').value = box.name || '';
+  document.getElementById('box-zone').value = box.zone || '';
+  document.getElementById('box-color').value = box.color || '#1d4ed8';
+  document.getElementById('btn-box-submit').textContent = 'Uložiť zmeny';
+  document.getElementById('btn-cancel-box-edit').classList.remove('hidden');
+  document.getElementById('box-code').focus();
+  document.getElementById('box-form').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
 async function openBoxesModal() {
   if (!(await requireSignedIn())) return;
+  resetBoxForm();
   renderBoxesList();
   openModal('modal-boxes');
 }
@@ -1393,17 +1472,30 @@ function renderBoxesList() {
               <div class="subtitle">${escapeHtml(b.zone || 'Bez zóny')} · ${count} pol.</div>
             </div>
           </div>
-          <button type="button" class="btn btn-danger btn-sm" data-delete-box="${escapeHtml(b.id)}">Zmazať</button>
+          <div class="box-row-actions">
+            <button type="button" class="btn btn-secondary btn-sm" data-edit-box="${escapeHtml(b.id)}">Upraviť</button>
+            <button type="button" class="btn btn-danger btn-sm" data-delete-box="${escapeHtml(b.id)}">Zmazať</button>
+          </div>
         </div>
       `;
     })
     .join('');
+
+  el.querySelectorAll('[data-edit-box]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const box = getBoxById(btn.dataset.editBox);
+      if (box) startEditBox(box);
+    });
+  });
 
   el.querySelectorAll('[data-delete-box]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (!confirm('Zmazať tento box? Položky zostanú v sklade bez boxu.')) return;
       try {
         await deleteDoc(doc(db, 'storages', state.activeStorageId, 'boxes', btn.dataset.deleteBox));
+        if (document.getElementById('box-edit-id').value === btn.dataset.deleteBox) {
+          resetBoxForm();
+        }
         showToast('Box zmazaný.');
       } catch {
         showToast('Nepodarilo sa zmazať box.', true);
@@ -2285,25 +2377,48 @@ function bindEvents() {
     }
   });
 
-  // Add box
+  // Add / Edit box
+  document.getElementById('btn-cancel-box-edit').addEventListener('click', resetBoxForm);
   document.getElementById('box-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const user = await requireSignedIn();
     if (!user || !state.activeStorageId) return;
+    const editId = document.getElementById('box-edit-id').value.trim();
     const code = document.getElementById('box-code').value.trim().toUpperCase();
     const name = document.getElementById('box-name').value.trim();
     const zone = document.getElementById('box-zone').value.trim();
     const color = document.getElementById('box-color').value || '#1d4ed8';
     try {
-      await addDoc(collection(db, 'storages', state.activeStorageId, 'boxes'), {
-        code, name, zone, color, notes: '', createdByUid: user.uid, createdAt: Date.now()
-      });
-      document.getElementById('box-form').reset();
-      document.getElementById('box-color').value = color;
-      showToast(`Box ${code} pridaný.`);
+      if (editId) {
+        const existingBox = getBoxById(editId);
+        const boxRef = doc(db, 'storages', state.activeStorageId, 'boxes', editId);
+        await updateDoc(boxRef, { code, name, zone, color });
+        if (existingBox && existingBox.code !== code) {
+          const affected = state.items.filter((i) => i.boxId === editId);
+          for (let idx = 0; idx < affected.length; idx += 400) {
+            const batch = writeBatch(db);
+            affected.slice(idx, idx + 400).forEach((item) => {
+              batch.update(doc(db, 'storages', state.activeStorageId, 'items', item.id), {
+                boxCode: code,
+                updatedByEmail: user.email || '',
+                updatedAt: Date.now()
+              });
+            });
+            await batch.commit();
+          }
+        }
+        resetBoxForm();
+        showToast(`Box ${code} aktualizovaný.`);
+      } else {
+        await addDoc(collection(db, 'storages', state.activeStorageId, 'boxes'), {
+          code, name, zone, color, notes: '', createdByUid: user.uid, createdAt: Date.now()
+        });
+        resetBoxForm();
+        showToast(`Box ${code} pridaný.`);
+      }
       setTimeout(renderBoxesList, 120);
     } catch {
-      showToast('Nepodarilo sa pridať box.', true);
+      showToast(editId ? 'Nepodarilo sa aktualizovať box.' : 'Nepodarilo sa pridať box.', true);
     }
   });
 

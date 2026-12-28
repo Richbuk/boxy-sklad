@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/icon.svg" />
-  <link rel="stylesheet" href="/src/style.css?v=1.5.1" />
+  <link rel="stylesheet" href="/src/style.css?v=1.5.2" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -106,6 +106,7 @@
       <div id="category-pills" class="pill-strip" aria-label="Druh materiálu"></div>
       <div id="usage-pills" class="pill-strip" aria-label="Použitie skrutky a materiálu"></div>
       <div id="material-pills" class="pill-strip" aria-label="Materiál a povrchová úprava"></div>
+      <div id="box-pills" class="pill-strip box-pills-strip hidden" aria-label="Rýchly výber boxu"></div>
       <div id="active-filters-bar" class="active-filters-bar hidden" aria-label="Aktívne filtre"></div>
 
       <div id="advanced-filters" class="filter-grid hidden">
@@ -146,7 +147,7 @@
 
     <footer class="app-footer no-print">
       <span>BoxySklad — evidencia spojovacieho materiálu</span>
-      <span class="dim-num">v1.5.1</span>
+      <span class="dim-num">v1.5.2</span>
     </footer>
   </div>
 
@@ -307,6 +308,7 @@
       </div>
       <div class="modal-body form-stack">
         <form id="box-form" class="form-stack">
+          <input id="box-edit-id" type="hidden" />
           <div class="grid-3">
             <div class="field">
               <label for="box-code">Kód / štítok *</label>
@@ -323,7 +325,8 @@
           </div>
           <div class="inline-action">
             <input id="box-color" type="color" value="#1d4ed8" aria-label="Farba štítku" style="width:44px;height:38px;border:1px solid var(--border);border-radius:8px;background:var(--bg);cursor:pointer" />
-            <button type="submit" class="btn btn-primary" style="flex:1">Pridať nový box</button>
+            <button id="btn-cancel-box-edit" type="button" class="btn btn-secondary hidden">Zrušiť</button>
+            <button id="btn-box-submit" type="submit" class="btn btn-primary" style="flex:1">Pridať nový box</button>
           </div>
         </form>
         <div id="boxes-list" class="list-stack"></div>
@@ -401,6 +404,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <div id="print-sheet" class="print-only" aria-hidden="true"></div>
 
-  <script type="module" src="/src/main.js?v=1.5.1"></script>
+  <script type="module" src="/src/main.js?v=1.5.2"></script>
 </body>
 </html>

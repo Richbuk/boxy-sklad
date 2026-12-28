@@ -862,6 +862,26 @@ table.inv-table tbody tr:hover { background: var(--bg); }
   .input, select.input, textarea.input { font-size: 16px; }
 }
 
+.box-pills-strip {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  gap: 6px;
+}
+.box-pill-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+  margin-right: 4px;
+}
+.box-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 @media print {
   @page { size: A4 landscape; margin: 6mm 7mm; }
   body { background: #fff !important; color: #000 !important; font-size: 8.5px; line-height: 1.18; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
