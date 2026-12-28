@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/icon.svg" />
-  <link rel="stylesheet" href="/src/style.css?v=1.11.0" />
+  <link rel="stylesheet" href="/src/style.css?v=1.12.0" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -152,7 +152,7 @@
 
     <footer class="app-footer no-print">
       <span>BoxySklad — evidencia spojovacieho materiálu</span>
-      <span class="dim-num">v1.11.0</span>
+      <span class="dim-num">v1.12.0</span>
     </footer>
   </div>
 
@@ -185,21 +185,8 @@
               <span>Vybrať z galérie</span>
               <input id="field-photo-gallery" type="file" accept="image/*" class="hidden" />
             </label>
-            <button id="btn-web-image-search" type="button" class="btn btn-secondary btn-sm">Nájsť obrázok na webe</button>
             <button id="btn-retry-ai" type="button" class="btn btn-secondary btn-sm hidden">Rozpoznať znova</button>
             <button id="btn-clear-photo" type="button" class="btn btn-secondary btn-sm hidden">Odstrániť fotku</button>
-          </div>
-          <div id="web-image-picker" class="web-img-picker hidden">
-            <div class="web-img-search-row">
-              <input id="web-image-query" type="text" maxlength="120" placeholder="Názov položky na vyhľadanie…" class="input input-sm" />
-              <button id="btn-run-web-image-search" type="button" class="btn btn-primary btn-sm">Hľadať</button>
-              <button id="btn-close-web-image-picker" type="button" class="icon-btn" aria-label="Zavrieť hľadanie obrázkov">✕</button>
-            </div>
-            <div class="web-img-meta-row">
-              <span id="web-image-status" class="web-img-status"></span>
-              <a id="web-image-google-link" href="https://www.google.com/search?tbm=isch" target="_blank" rel="noopener noreferrer" class="link-btn">Google Obrázky ↗</a>
-            </div>
-            <div id="web-image-results" class="web-img-grid"></div>
           </div>
           <div class="ai-hint-row">
             <input id="ai-hint-input" type="text" maxlength="140" placeholder="Voliteľná nápoveda pre AI (napr. M6, nerez, 4×40)…" class="input input-sm" />
@@ -637,6 +624,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <div id="print-sheet" class="print-only" aria-hidden="true"></div>
 
-  <script type="module" src="/src/main.js?v=1.11.0"></script>
+  <script type="module" src="/src/main.js?v=1.12.0"></script>
 </body>
 </html>

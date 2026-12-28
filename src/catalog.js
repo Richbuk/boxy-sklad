@@ -8,9 +8,10 @@ import {
   MANUFACTURER_SUGGESTIONS,
   MATERIAL_SUGGESTIONS,
   QTY_PRESETS,
+  stripDiacritics,
   THREAD_PRESET_GROUPS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.11.0';
+} from './schema.js?v=1.12.0';
 
 export const CATALOG_SECTIONS = [
   { id: 'templates', label: 'Šablóny' },
@@ -141,4 +142,78 @@ export function getMergedList(sectionKey, catalogDocs = []) {
 
 export function getCategoryLabelSafe(id) {
   return ITEM_CATEGORIES.find((c) => c.id === id)?.label || id;
+}
+
+export function findMatchingTemplateForItem(item, templatesWithPhotos = []) {
+  if (!item || !Array.isArray(templatesWithPhotos) || templatesWithPhotos.length === 0) {
+    return null;
+  }
+  const cat = item.category || '';
+  const candidates = templatesWithPhotos.filter((t) => t.category === cat && t.photo);
+  if (candidates.length === 0) return null;
+
+  const itemName = stripDiacritics(item.name || '');
+  const itemThread = stripDiacritics(item.threadSize || '');
+  const itemUsage = stripDiacritics(item.usage || '');
+  const itemHead = stripDiacritics(item.headType || '');
+  const itemDrive = stripDiacritics(item.driveType || '');
+  const itemMat = stripDiacritics(item.material || '');
+  const itemFinish = stripDiacritics(item.finish || '');
+  const itemMfg = stripDiacritics(item.manufacturer || '');
+
+  let best = null;
+  let bestScore = 0;
+
+  for (const tpl of candidates) {
+    let score = 0;
+    const plugCode = stripDiacritics(tpl.plugCode || '');
+    if (plugCode) {
+      const re = new RegExp(`(^|[^a-z0-9])${plugCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`, 'i');
+      if (re.test(itemThread) || re.test(itemName)) {
+        score += 10;
+      }
+    }
+
+    const tplName = stripDiacritics(tpl.name || '');
+    const tplLabel = stripDiacritics(tpl.label || '');
+    if (tplName && (itemName === tplName || itemName.startsWith(tplName))) {
+      score += 6;
+    } else if (tplLabel && tplLabel.length >= 3 && itemName.includes(tplLabel)) {
+      score += 4;
+    }
+
+    const tplMfg = stripDiacritics(tpl.manufacturer || '');
+    if (tplMfg && tplMfg !== 'no name' && itemMfg === tplMfg) score += 3;
+
+    const tplUsage = stripDiacritics(tpl.usage || '');
+    if (tplUsage && itemUsage === tplUsage) score += 2;
+
+    const tplHead = stripDiacritics(tpl.headType || '');
+    if (tplHead && itemHead && (itemHead === tplHead || itemHead.includes(tplHead) || tplHead.includes(itemHead))) {
+      score += 2;
+    }
+
+    const tplDrive = stripDiacritics(tpl.driveType || '');
+    if (tplDrive && itemDrive) {
+      if (itemDrive === tplDrive) score += 2;
+      else if (itemDrive.slice(0, 2) === tplDrive.slice(0, 2)) score += 1;
+    }
+
+    const tplMat = stripDiacritics(tpl.material || '');
+    if (tplMat && itemMat && itemMat === tplMat) score += 1;
+
+    const tplFinish = stripDiacritics(tpl.finish || '');
+    if (tplFinish && itemFinish && itemFinish === tplFinish) score += 1;
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = tpl;
+    }
+  }
+
+  if (!best) return null;
+  if (bestScore >= 3 || (candidates.length === 1 && bestScore >= 2)) {
+    return best;
+  }
+  return null;
 }

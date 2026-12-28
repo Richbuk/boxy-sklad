@@ -20,19 +20,20 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.11.0';
+} from './firebase.js?v=1.12.0';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.11.0';
+} from './csvImport.js?v=1.12.0';
 import {
   CATALOG_SECTIONS,
+  findMatchingTemplateForItem,
   getDefaultList,
   getListSectionMeta,
   getMergedList,
   makeBuiltinTemplateId,
   mergeCatalogTemplates
-} from './catalog.js?v=1.11.0';
+} from './catalog.js?v=1.12.0';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -69,7 +70,7 @@ import {
   THREAD_PRESETS,
   USAGE_OPTIONS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.11.0';
+} from './schema.js?v=1.12.0';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -1343,7 +1344,6 @@ function prepareItemModalForm(item = null) {
   setAiBadge('', '');
   clearAiCatalogMatch();
   clearAiManufacturerHint();
-  closeWebImagePicker();
   document.getElementById('btn-delete-item').classList.toggle('hidden', !item);
   document.getElementById('btn-duplicate-item').classList.toggle('hidden', !item);
   renderTemplatePresets(cat);
@@ -2595,20 +2595,16 @@ function renderTemplatePresets(category) {
       syncQuickChipActive('finish-quick-chips', 'field-finish');
       dismissMobileKeyboard();
       showToast(`Šablóna „${tpl.label}“ aplikovaná.`);
-      if (!state.currentPhoto || state.currentPhotoFromTemplate) {
-        if (tpl.photo) {
-          templatePhotoReqId += 1;
-          state.currentPhoto = tpl.photo;
-          state.currentPhotoFromTemplate = true;
-          state.currentAiImage = {
-            base64: tpl.photo.includes(',') ? tpl.photo.split(',')[1] : tpl.photo,
-            mimeType: tpl.photo.startsWith('data:image/jpeg') ? 'image/jpeg' : 'image/webp'
-          };
-          setAiBadge('Foto zo šablóny', 'ok');
-          updatePhotoPreview(tpl.photo, `Uložené foto zo šablóny „${tpl.label}“.`);
-        } else {
-          void assignTemplatePhoto(tpl);
-        }
+      if ((!state.currentPhoto || state.currentPhotoFromTemplate) && tpl.photo) {
+        templatePhotoReqId += 1;
+        state.currentPhoto = tpl.photo;
+        state.currentPhotoFromTemplate = true;
+        state.currentAiImage = {
+          base64: tpl.photo.includes(',') ? tpl.photo.split(',')[1] : tpl.photo,
+          mimeType: tpl.photo.startsWith('data:image/jpeg') ? 'image/jpeg' : 'image/webp'
+        };
+        setAiBadge('Foto zo šablóny', 'ok');
+        updatePhotoPreview(tpl.photo, `Uložené foto zo šablóny „${tpl.label}“.`);
       }
     });
   });
@@ -2918,6 +2914,71 @@ async function fetchWebPhotoForTemplate(tpl, { applyToModal = false } = {}) {
   }
 }
 
+async function syncCatalogPhotosToItems(btnEl = null) {
+  const user = await requireSignedIn();
+  if (!user || !state.activeStorageId) return;
+
+  const allTemplates = ITEM_CATEGORIES.flatMap((c) => mergeCatalogTemplates(c.id, state.catalogDocs));
+  const withPhotos = allTemplates.filter((t) => t.photo);
+  if (withPhotos.length === 0) {
+    showToast('Najprv priraď fotku aspoň jednej šablóne v Katalógu.', true);
+    return;
+  }
+
+  const photoless = state.items.filter((i) => !i.photo);
+  if (photoless.length === 0) {
+    showToast('Všetky zaregistrované položky už majú priradenú fotku.');
+    return;
+  }
+
+  const matches = [];
+  for (const item of photoless) {
+    const matchedTpl = findMatchingTemplateForItem(item, withPhotos);
+    if (matchedTpl?.photo) {
+      matches.push({ itemId: item.id, photo: matchedTpl.photo });
+    }
+  }
+
+  if (matches.length === 0) {
+    showToast(`Nenašla sa zhoda medzi šablónami s fotkou a ${photoless.length} položkami bez fotky.`, true);
+    return;
+  }
+
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = 'Synchronizujem…';
+  }
+
+  try {
+    const now = Date.now();
+    const updatedByEmail = (user.email || '').toLowerCase();
+    const BATCH_SIZE = 400;
+    for (let i = 0; i < matches.length; i += BATCH_SIZE) {
+      const batch = writeBatch(db);
+      const chunk = matches.slice(i, i + BATCH_SIZE);
+      for (const m of chunk) {
+        batch.update(doc(db, 'storages', state.activeStorageId, 'items', m.itemId), {
+          photo: m.photo,
+          updatedByEmail,
+          updatedAt: now
+        });
+      }
+      await batch.commit();
+    }
+    const skipped = photoless.length - matches.length;
+    showToast(
+      `Synchronizácia hotová: priradené foto k ${matches.length} ${matches.length === 1 ? 'položke' : 'položkám'}${skipped > 0 ? ` (${skipped} bez zhody)` : ''}.`
+    );
+  } catch (err) {
+    showToast(err?.message || 'Synchronizácia fotiek zlyhala.', true);
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.textContent = 'Synchronizovať fotky do položiek';
+    }
+  }
+}
+
 function renderCatalogView(container, summary) {
   summary.textContent = 'Katalóg — úprava šablón a predvolieb pre záložku Pridať';
   const section = state.catalogSection || 'templates';
@@ -3012,13 +3073,20 @@ function renderCatalogView(container, summary) {
   container.innerHTML = `
     <div class="catalog-wrap">
       <div class="catalog-header">
-        <h2>Katalóg predvolieb a šablón</h2>
-        <span class="helper-text">Zmeny sa okamžite prejavia na záložke Pridať</span>
+        <div>
+          <h2>Katalóg predvolieb a šablón</h2>
+          <span class="helper-text">Zmeny sa okamžite prejavia na záložke Pridať</span>
+        </div>
+        <button type="button" id="btn-catalog-sync-photos" class="btn btn-secondary btn-sm">Synchronizovať fotky do položiek</button>
       </div>
       <div class="catalog-section-tabs">${tabsHtml}</div>
       ${bodyHtml}
     </div>
   `;
+
+  container.querySelector('#btn-catalog-sync-photos')?.addEventListener('click', (e) => {
+    void syncCatalogPhotosToItems(e.currentTarget);
+  });
 
   container.querySelectorAll('[data-cat-sec]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -3741,25 +3809,7 @@ function bindEvents() {
     setAiBadge('', '');
     clearAiCatalogMatch();
     clearAiManufacturerHint();
-    closeWebImagePicker();
     updatePhotoPreview('', '');
-  });
-  document.getElementById('btn-web-image-search')?.addEventListener('click', () => {
-    void openWebImagePicker();
-  });
-  document.getElementById('btn-run-web-image-search')?.addEventListener('click', () => {
-    dismissMobileKeyboard();
-    void runWebImageSearch();
-  });
-  document.getElementById('btn-close-web-image-picker')?.addEventListener('click', () => {
-    closeWebImagePicker();
-  });
-  document.getElementById('web-image-query')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      dismissMobileKeyboard();
-      void runWebImageSearch();
-    }
   });
 
   // Save item
