@@ -1,12 +1,14 @@
 import {
   buildAutoItemName,
+  DEFAULT_MANUFACTURER,
   getCategoryLabel,
   ITEM_CATEGORIES,
+  normalizeManufacturer,
   parseThreadSpec,
   stripDiacritics,
   suggestDriveForDiameter,
   USAGE_OPTIONS
-} from './schema.js?v=1.6.4';
+} from './schema.js?v=1.7.0';
 
 export const IMPORT_HEADERS = [
   'Box',
@@ -21,6 +23,7 @@ export const IMPORT_HEADERS = [
   'Drážka',
   'Materiál',
   'Povrch',
+  'Výrobca',
   'Ks',
   'Min. ks',
   'Poznámka'
@@ -72,6 +75,10 @@ const HEADER_ALIASES = {
   povrch: 'finish',
   povrchovauprava: 'finish',
   finish: 'finish',
+  vyrobca: 'manufacturer',
+  znacka: 'manufacturer',
+  manufacturer: 'manufacturer',
+  brand: 'manufacturer',
   norma: 'standard',
   standard: 'standard',
   din: 'standard',
@@ -242,9 +249,9 @@ function buildDuplicateKey(item) {
 export function buildTemplateCsv(delimiter = ';') {
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const sampleRows = [
-    ['A1', 'Regál 1', 'Skrutky', 'metricke', 'Metrická skrutka M6×30', 'M6x30', '6', '30', 'Šesťhranná', 'SW10', 'Nerez A2', '', '50', '10', 'Vzorový riadok — vymaž alebo prepíš'],
-    ['A2', 'Regál 1', 'Skrutky', 'drevo', 'Vrut do dreva 4×40', '4x40', '4', '40', 'Zápustná', 'TX20', 'Oceľ', 'Zinok biely', '100', '20', ''],
-    ['B1', 'Regál 2', 'Matice', 'metricke', 'Matica šesťhranná M6', 'M6', '6', '', '', 'SW10', 'Nerez A2', '', '80', '15', '']
+    ['A1', 'Regál 1', 'Skrutky', 'metricke', 'Metrická skrutka M6×30', 'M6x30', '6', '30', 'Šesťhranná', 'SW10', 'Nerez A2', '', 'Bauhaus', '50', '10', 'Vzorový riadok — vymaž alebo prepíš'],
+    ['A2', 'Regál 1', 'Skrutky', 'drevo', 'Vrut do dreva 4×40', '4x40', '4', '40', 'Zápustná', 'TX20', 'Oceľ', 'Zinok biely', 'Fischer', '100', '20', ''],
+    ['B1', 'Regál 2', 'Matice', 'metricke', 'Matica šesťhranná M6', 'M6', '6', '', '', 'SW10', 'Nerez A2', '', 'No name', '80', '15', '']
   ];
   return (
     '\uFEFF' +
@@ -278,7 +285,7 @@ export function parseAndValidateImport(rawText, existingBoxes = [], existingItem
   const positionalFields = [
     'boxCode', 'zone', 'category', 'usage', 'name', 'threadSize',
     'diameterMm', 'lengthMm', 'headType', 'driveType', 'material',
-    'finish', 'qty', 'minQty', 'notes'
+    'finish', 'manufacturer', 'qty', 'minQty', 'notes'
   ];
   if (!hasHeader) {
     positionalFields.forEach((f, idx) => {
@@ -353,6 +360,7 @@ export function parseAndValidateImport(rawText, existingBoxes = [], existingItem
 
     const material = clampStr(raw.material, 60);
     const finish = clampStr(raw.finish, 60);
+    const manufacturer = clampStr(normalizeManufacturer(raw.manufacturer), 60) || DEFAULT_MANUFACTURER;
     const standard = clampStr(raw.standard, 40);
     const notes = clampStr(raw.notes, 500);
 
@@ -415,6 +423,7 @@ export function parseAndValidateImport(rawText, existingBoxes = [], existingItem
       standard,
       material,
       finish,
+      manufacturer,
       qty,
       minQty,
       boxId: matchedBox?.id || '',

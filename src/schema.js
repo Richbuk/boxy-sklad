@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.6.4';
+export const APP_VERSION = '1.7.0';
 
 export const CATEGORIES = [
   { id: 'all', label: 'Všetko' },
@@ -128,6 +128,28 @@ export const MATERIAL_SUGGESTIONS = [
   'Kov (duté steny)',
   'Hliník'
 ];
+
+export const DEFAULT_MANUFACTURER = 'No name';
+
+export const MANUFACTURER_SUGGESTIONS = [
+  'No name',
+  'Bauhaus',
+  'Fischer',
+  'Würth',
+  'Spax',
+  'Hilti',
+  'Rawlplug',
+  'Tox',
+  'Klimas',
+  'Hornbach',
+  'OBI',
+  'Kutil'
+];
+
+export function normalizeManufacturer(value) {
+  const clean = String(value ?? '').trim();
+  return clean || DEFAULT_MANUFACTURER;
+}
 
 export const FINISH_SUGGESTIONS = [
   'Zinok biely',

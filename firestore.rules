@@ -63,7 +63,7 @@ service cloud.firestore {
       return data.keys().hasAll(['category', 'name', 'qty', 'createdByUid', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
           'category', 'name', 'usage', 'threadSize', 'diameterMm', 'lengthMm',
-          'headType', 'driveType', 'material', 'finish', 'standard',
+          'headType', 'driveType', 'material', 'finish', 'standard', 'manufacturer',
           'qty', 'minQty', 'boxId', 'boxCode', 'notes', 'photo',
           'createdByUid', 'updatedByEmail', 'createdAt', 'updatedAt'
         ]) &&
@@ -78,6 +78,7 @@ service cloud.firestore {
         (!('material' in data) || (data.material is string && data.material.size() <= 60)) &&
         (!('finish' in data) || (data.finish is string && data.finish.size() <= 60)) &&
         (!('standard' in data) || (data.standard is string && data.standard.size() <= 40)) &&
+        (!('manufacturer' in data) || (data.manufacturer is string && data.manufacturer.size() <= 60)) &&
         data.qty is number && data.qty >= 0 && data.qty <= 100000 &&
         (!('minQty' in data) || (data.minQty is number && data.minQty >= 0 && data.minQty <= 100000)) &&
         (!('boxId' in data) || (data.boxId is string && data.boxId.size() <= 128)) &&

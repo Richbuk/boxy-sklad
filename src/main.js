@@ -20,17 +20,18 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.6.4';
+} from './firebase.js?v=1.7.0';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.6.4';
+} from './csvImport.js?v=1.7.0';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
   buildAutoItemName,
   CATEGORIES,
   categorySvg,
+  DEFAULT_MANUFACTURER,
   DRIVE_SUGGESTIONS,
   escapeHtml,
   FINISH_SUGGESTIONS,
@@ -43,9 +44,11 @@ import {
   ITEM_CATEGORIES,
   ITEM_TEMPLATES,
   LENGTH_PRESETS,
+  MANUFACTURER_SUGGESTIONS,
   matchesMaterialGroup,
   MATERIAL_FILTER_GROUPS,
   MATERIAL_SUGGESTIONS,
+  normalizeManufacturer,
   parseThreadSpec,
   preparePhotoForAi,
   QTY_PRESETS,
@@ -54,7 +57,7 @@ import {
   THREAD_PRESET_GROUPS,
   THREAD_PRESETS,
   USAGE_OPTIONS
-} from './schema.js?v=1.6.4';
+} from './schema.js?v=1.7.0';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -152,6 +155,7 @@ function rebuildSearchIndex() {
         item.driveType,
         item.material,
         item.finish,
+        normalizeManufacturer(item.manufacturer),
         item.boxCode,
         box?.code,
         box?.name,
@@ -174,6 +178,7 @@ function rebuildSearchIndex() {
       usages: new Set(usages),
       matGroups,
       materialNorm: stripDiacritics(item.material || ''),
+      manufacturerNorm: stripDiacritics(normalizeManufacturer(item.manufacturer)),
       isLow: (Number(item.qty) || 0) <= (Number(item.minQty) || 0)
     });
   }
@@ -332,6 +337,7 @@ function getFilteredItems() {
     ? stripDiacritics(f.thread).replaceAll('×', 'x').replaceAll(',', '.')
     : '';
   const materialTarget = f.material !== 'all' ? stripDiacritics(f.material) : '';
+  const manufacturerTarget = f.manufacturer !== 'all' ? stripDiacritics(f.manufacturer) : '';
 
   const list = state.items.filter((item) => {
     if (f.category !== 'all' && item.category !== f.category) return false;
@@ -355,6 +361,11 @@ function getFilteredItems() {
     if (materialTarget) {
       const matNorm = idx ? idx.materialNorm : stripDiacritics(item.material || '');
       if (matNorm !== materialTarget) return false;
+    }
+
+    if (manufacturerTarget) {
+      const mfgNorm = idx ? idx.manufacturerNorm : stripDiacritics(normalizeManufacturer(item.manufacturer));
+      if (mfgNorm !== manufacturerTarget) return false;
     }
 
     if (threadTarget) {
@@ -425,6 +436,7 @@ function updateAdvancedFilterButton() {
   if (f.boxId !== 'all') advCount += 1;
   if (f.thread !== 'all') advCount += 1;
   if (f.material !== 'all') advCount += 1;
+  if (f.manufacturer !== 'all') advCount += 1;
   btn.textContent = advCount > 0 ? `Filtre (${advCount})` : 'Filtre';
 }
 
@@ -460,6 +472,9 @@ function renderActiveFiltersBar() {
   }
   if (f.material !== 'all') {
     chips.push({ key: 'material', label: `Presný materiál: ${f.material}` });
+  }
+  if (f.manufacturer !== 'all') {
+    chips.push({ key: 'manufacturer', label: `Výrobca: ${f.manufacturer}` });
   }
 
   if (chips.length === 0) {
@@ -688,6 +703,7 @@ function renderItemCard(item) {
         ${item.driveType ? `<span class="chip mono">${escapeHtml(item.driveType)}</span>` : ''}
         ${item.material ? `<span class="chip">${escapeHtml(item.material)}</span>` : ''}
         ${item.finish ? `<span class="chip">${escapeHtml(item.finish)}</span>` : ''}
+        <span class="chip">${escapeHtml(normalizeManufacturer(item.manufacturer))}</span>
         ${isLow ? `<span class="chip chip-warn">Dochádza</span>` : ''}
       </div>
       <div class="card-footer" data-stop-prop="1">
@@ -814,7 +830,7 @@ function renderContent() {
                     <td><span class="box-badge mono" style="background:${escapeHtml(boxColor)}">${escapeHtml(boxLabel)}</span></td>
                     <td>
                       <strong>${escapeHtml(item.name)}</strong>
-                      <div class="subtitle">${escapeHtml(getCategoryLabel(item.category))}${box?.zone ? ` · ${escapeHtml(box.zone)}` : ''}</div>
+                      <div class="subtitle">${escapeHtml(getCategoryLabel(item.category))} · ${escapeHtml(normalizeManufacturer(item.manufacturer))}${box?.zone ? ` · ${escapeHtml(box.zone)}` : ''}</div>
                     </td>
                     <td class="mono">${escapeHtml(formatSpec(item))}</td>
                     <td>${escapeHtml([item.headType, item.driveType].filter(Boolean).join(' · ') || '—')}</td>
@@ -1150,6 +1166,7 @@ function prepareItemModalForm(item = null) {
   document.getElementById('field-drive').value = item?.driveType || '';
   document.getElementById('field-material').value = item?.material || '';
   document.getElementById('field-finish').value = item?.finish || '';
+  document.getElementById('field-manufacturer').value = normalizeManufacturer(item?.manufacturer);
   document.getElementById('field-qty').value = item?.qty ?? 0;
   document.getElementById('field-min-qty').value = item?.minQty ?? 10;
   document.getElementById('field-notes').value = item?.notes || '';
@@ -1684,7 +1701,7 @@ async function importJson(file) {
 }
 
 function exportCsv() {
-  const headers = ['Box', 'Zóna', 'Druh', 'Názov', 'Závit', 'Priemer (mm)', 'Dĺžka (mm)', 'Hlava', 'Drážka', 'Norma', 'Materiál', 'Povrch', 'Ks', 'Min. ks', 'Poznámka'];
+  const headers = ['Box', 'Zóna', 'Druh', 'Názov', 'Závit', 'Priemer (mm)', 'Dĺžka (mm)', 'Hlava', 'Drážka', 'Norma', 'Materiál', 'Povrch', 'Výrobca', 'Ks', 'Min. ks', 'Poznámka'];
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const rows = state.items.map((i) => {
     const box = getBoxById(i.boxId);
@@ -1701,6 +1718,7 @@ function exportCsv() {
       i.standard || '',
       i.material || '',
       i.finish || '',
+      normalizeManufacturer(i.manufacturer),
       i.qty ?? 0,
       i.minQty ?? 0,
       i.notes || ''
@@ -2012,9 +2030,10 @@ function printTable() {
           const box = getBoxById(i.boxId);
           const boxLabel = [box?.code || i.boxCode || '—', box?.zone].filter(Boolean).join(' · ');
           const catLabel = getCategoryLabel(i.category);
+          const mfgLabel = normalizeManufacturer(i.manufacturer);
           return `<tr>
             <td class="mono"><strong>${escapeHtml(boxLabel)}</strong></td>
-            <td><strong>${escapeHtml(i.name)}</strong>${catLabel ? ` <span class="sub">· ${escapeHtml(catLabel)}</span>` : ''}</td>
+            <td><strong>${escapeHtml(i.name)}</strong>${catLabel ? ` <span class="sub">· ${escapeHtml(catLabel)} · ${escapeHtml(mfgLabel)}</span>` : ''}</td>
             <td class="mono">${escapeHtml(formatSpec(i))}</td>
             <td class="nowrap">${escapeHtml([i.headType, i.driveType].filter(Boolean).join(' · '))}</td>
             <td class="nowrap">${escapeHtml([i.material, i.finish].filter(Boolean).join(' / '))}</td>
@@ -2144,6 +2163,7 @@ function populateDatalists() {
   document.getElementById('drive-list').innerHTML = DRIVE_SUGGESTIONS.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
   document.getElementById('material-list').innerHTML = MATERIAL_SUGGESTIONS.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
   document.getElementById('finish-list').innerHTML = FINISH_SUGGESTIONS.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
+  document.getElementById('manufacturer-list').innerHTML = MANUFACTURER_SUGGESTIONS.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
 
   renderThreadPresetSelector();
   fillQuickChips('length-quick-chips', 'field-length', LENGTH_PRESETS, (v) => String(v), (lenVal) => {
@@ -2172,6 +2192,7 @@ function populateDatalists() {
     (v) => v.replace(' (sadrokartón)', ''),
     () => syncAutoItemName()
   );
+  fillQuickChips('manufacturer-quick-chips', 'field-manufacturer', ['No name', 'Bauhaus', 'Fischer', 'Würth', 'Spax', 'Hilti']);
   fillQuickChips('qty-quick-chips', 'field-qty', QTY_PRESETS);
 
   document.getElementById('field-category').addEventListener('change', (e) => {
@@ -2610,6 +2631,13 @@ function bindEvents() {
     renderActiveFiltersBar();
     renderContent();
   });
+  document.getElementById('filter-manufacturer')?.addEventListener('change', (e) => {
+    state.filters.manufacturer = e.target.value;
+    state.page = 1;
+    updateAdvancedFilterButton();
+    renderActiveFiltersBar();
+    renderContent();
+  });
   document.getElementById('filter-sort').addEventListener('change', (e) => {
     state.filters.sort = e.target.value;
     state.page = 1;
@@ -2691,6 +2719,7 @@ function bindEvents() {
       standard: existing?.standard || '',
       material: document.getElementById('field-material').value.trim(),
       finish: document.getElementById('field-finish').value.trim(),
+      manufacturer: normalizeManufacturer(document.getElementById('field-manufacturer').value),
       boxId: boxId || '',
       boxCode: box?.code || '',
       qty: Math.max(0, Math.round(Number(document.getElementById('field-qty').value) || 0)),
