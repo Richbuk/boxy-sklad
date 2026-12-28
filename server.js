@@ -133,6 +133,20 @@ function checkRateLimit(uid) {
   return true;
 }
 
+// Per-user rate limit for image proxy fetches (higher limit for batch catalog photo sync)
+const imgProxyBuckets = new Map();
+function checkImageProxyRateLimit(uid) {
+  const now = Date.now();
+  const recent = (imgProxyBuckets.get(uid) || []).filter((t) => now - t < 60_000);
+  if (recent.length >= 60) {
+    imgProxyBuckets.set(uid, recent);
+    return false;
+  }
+  recent.push(now);
+  imgProxyBuckets.set(uid, recent);
+  return true;
+}
+
 function readJsonBody(req, maxBytes = 8 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -194,7 +208,8 @@ async function callGeminiParts({
   parts,
   responseSchema,
   temperature = 0.1,
-  timeoutMs = 7000
+  timeoutMs = 7000,
+  maxOutputTokens = 1024
 }) {
   const now = Date.now();
   const fullChain = buildModelChain();
@@ -215,7 +230,7 @@ async function callGeminiParts({
           responseMimeType: 'application/json',
           ...(responseSchema ? { responseSchema } : {}),
           temperature,
-          maxOutputTokens: 1024,
+          maxOutputTokens,
           ...(withThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {})
         }
       });
@@ -256,7 +271,9 @@ async function callGeminiParts({
         throw new Error(msg);
       }
 
-      const rawText = apiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const respParts = apiJson?.candidates?.[0]?.content?.parts || [];
+      const textPart = respParts.find((p) => typeof p?.text === 'string' && !p.thought) || respParts[0];
+      const rawText = textPart?.text || '';
       if (!rawText) {
         lastError = 'Model nevrátil žiadny text.';
         continue;
@@ -905,7 +922,7 @@ async function handleFetchImage(req, res) {
     sendJson(res, 401, { error: 'Pre stiahnutie obrázka sa najprv prihlás.' });
     return;
   }
-  if (!checkRateLimit(uid)) {
+  if (!checkImageProxyRateLimit(uid)) {
     sendJson(res, 429, { error: 'Príliš veľa požiadaviek. Skús o minútu.' });
     return;
   }
@@ -1351,7 +1368,8 @@ PRAVIDLÁ:
       parts: [{ text: prompt }],
       responseSchema: CATALOG_SUGGEST_SCHEMA,
       temperature: 0.15,
-      timeoutMs: 9500
+      timeoutMs: 12000,
+      maxOutputTokens: 4096
     });
 
     const suggestions = Array.isArray(result.parsed?.suggestions)

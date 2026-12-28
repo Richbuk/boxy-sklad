@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.14.0';
+} from './firebase.js?v=1.14.1';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.14.0';
+} from './csvImport.js?v=1.14.1';
 import {
   CATALOG_SECTIONS,
   detectMissingCatalogTemplates,
@@ -34,7 +34,7 @@ import {
   getMergedList,
   makeBuiltinTemplateId,
   mergeCatalogTemplates
-} from './catalog.js?v=1.14.0';
+} from './catalog.js?v=1.14.1';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -71,7 +71,7 @@ import {
   THREAD_PRESETS,
   USAGE_OPTIONS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.14.0';
+} from './schema.js?v=1.14.1';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -3360,22 +3360,44 @@ async function fetchBestAiPhotoDataUrl(tplData, idToken) {
   if (!resp.ok) return null;
   const data = await resp.json().catch(() => ({}));
   const items = Array.isArray(data?.results) ? data.results : [];
-  const bestIdx = typeof data?.recommendedIndex === 'number' ? data.recommendedIndex : -1;
-  const best = bestIdx >= 0 ? items[bestIdx] : items[0];
-  if (!best?.imageUrl) return null;
+  if (items.length === 0) return null;
 
-  const fetchResp = await fetch('/api/fetch-image', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-    body: JSON.stringify({ url: best.imageUrl })
-  });
-  if (!fetchResp.ok) return null;
-  const imgData = await fetchResp.json().catch(() => ({}));
-  if (!imgData?.dataUrl) return null;
-  return {
-    dataUrl: imgData.dataUrl,
-    recommendedQuery: String(data?.recommendedQuery || tplData.photoQuery || '').trim()
-  };
+  const bestIdx = typeof data?.recommendedIndex === 'number' ? data.recommendedIndex : -1;
+  const ordered = [];
+  if (bestIdx >= 0 && items[bestIdx]) ordered.push(items[bestIdx]);
+  for (const cand of items) {
+    if (!ordered.includes(cand)) ordered.push(cand);
+    if (ordered.length >= 2) break;
+  }
+
+  for (const cand of ordered) {
+    const urlsToTry = [cand.imageUrl];
+    if (cand.thumbUrl && cand.thumbUrl !== cand.imageUrl) {
+      urlsToTry.push(cand.thumbUrl);
+    }
+    for (const url of urlsToTry) {
+      if (!url) continue;
+      try {
+        const fetchResp = await fetch('/api/fetch-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+          body: JSON.stringify({ url })
+        });
+        if (!fetchResp.ok) continue;
+        const imgData = await fetchResp.json().catch(() => ({}));
+        if (!imgData?.dataUrl) continue;
+        const compressed = await compressImageDataUrl(imgData.dataUrl, 640, 0.78);
+        if (!compressed?.dataUrl) continue;
+        return {
+          dataUrl: compressed.dataUrl,
+          recommendedQuery: String(data?.recommendedQuery || tplData.photoQuery || '').trim()
+        };
+      } catch {
+        // try fallback URL or next candidate
+      }
+    }
+  }
+  return null;
 }
 
 async function saveSelectedCatalogSuggestions() {
