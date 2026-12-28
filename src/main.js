@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.12.2';
+} from './firebase.js?v=1.12.3';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.12.2';
+} from './csvImport.js?v=1.12.3';
 import {
   CATALOG_SECTIONS,
   findMatchingTemplateForItem,
@@ -33,7 +33,7 @@ import {
   getMergedList,
   makeBuiltinTemplateId,
   mergeCatalogTemplates
-} from './catalog.js?v=1.12.2';
+} from './catalog.js?v=1.12.3';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -70,7 +70,7 @@ import {
   THREAD_PRESETS,
   USAGE_OPTIONS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.12.2';
+} from './schema.js?v=1.12.3';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -2844,6 +2844,7 @@ function openCatalogTemplateModal(tpl = null, defaultCategory = 'skrutka') {
   updateTplModalPhotoPreview(tpl?.photo || '');
   const badge = document.getElementById('tpl-photo-status');
   if (badge) badge.classList.add('hidden');
+  document.getElementById('btn-tpl-duplicate')?.classList.toggle('hidden', !tpl);
   dismissMobileKeyboard();
   openModal('modal-catalog-template');
 }
@@ -3666,6 +3667,18 @@ function bindEvents() {
   });
   document.getElementById('btn-tpl-clear-photo')?.addEventListener('click', () => {
     updateTplModalPhotoPreview('');
+  });
+  document.getElementById('btn-tpl-duplicate')?.addEventListener('click', () => {
+    document.getElementById('tpl-field-id').value = '';
+    document.getElementById('tpl-field-is-builtin').value = '';
+    document.getElementById('modal-tpl-title').textContent = 'Nová šablóna (kópia)';
+    const labelEl = document.getElementById('tpl-field-label');
+    if (labelEl && labelEl.value.trim() && !labelEl.value.trim().endsWith('(kópia)')) {
+      labelEl.value = `${labelEl.value.trim()} (kópia)`;
+    }
+    document.getElementById('btn-tpl-duplicate').classList.add('hidden');
+    dismissMobileKeyboard();
+    showToast('Kópia šablóny pripravená — uprav parametre a klikni Uložiť šablónu.');
   });
   document.getElementById('tpl-photo-preview-img')?.addEventListener('click', () => {
     const src = document.getElementById('tpl-field-photo')?.value || '';

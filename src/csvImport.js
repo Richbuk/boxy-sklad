@@ -8,7 +8,7 @@ import {
   stripDiacritics,
   suggestDriveForDiameter,
   USAGE_OPTIONS
-} from './schema.js?v=1.12.2';
+} from './schema.js?v=1.12.3';
 
 export const IMPORT_HEADERS = [
   'Box',
