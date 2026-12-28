@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.12.0';
+} from './firebase.js?v=1.12.1';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.12.0';
+} from './csvImport.js?v=1.12.1';
 import {
   CATALOG_SECTIONS,
   findMatchingTemplateForItem,
@@ -33,7 +33,7 @@ import {
   getMergedList,
   makeBuiltinTemplateId,
   mergeCatalogTemplates
-} from './catalog.js?v=1.12.0';
+} from './catalog.js?v=1.12.1';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -70,7 +70,7 @@ import {
   THREAD_PRESETS,
   USAGE_OPTIONS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.12.0';
+} from './schema.js?v=1.12.1';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -3155,6 +3155,8 @@ function renderCatalogView(container, summary) {
       btn.addEventListener('click', async () => {
         const tpl = findTpl(btn.dataset.tplDel);
         if (!tpl || !state.activeStorageId) return;
+        const ok = confirm(`Naozaj chceš zmazať šablónu „${tpl.label}“?`);
+        if (!ok) return;
         if (tpl.isBuiltin) {
           await saveCatalogTemplateDoc({ ...tpl, deleted: true }, tpl.id);
         } else {
