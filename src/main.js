@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.9.1';
+} from './firebase.js?v=1.9.2';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.9.1';
+} from './csvImport.js?v=1.9.2';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -61,7 +61,7 @@ import {
   THREAD_PRESETS,
   USAGE_OPTIONS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.9.1';
+} from './schema.js?v=1.9.2';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;

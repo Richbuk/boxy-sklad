@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.9.1';
+export const APP_VERSION = '1.9.2';
 
 export const CATEGORIES = [
   { id: 'all', label: 'Všetko' },
@@ -138,15 +138,8 @@ export const MANUFACTURER_SUGGESTIONS = [
   'Bauhaus',
   'Fischer',
   'Mungo',
-  'Würth',
   'Spax',
-  'Hilti',
-  'Rawlplug',
-  'Tox',
-  'Klimas',
-  'Hornbach',
-  'OBI',
-  'Kutil'
+  'Rapi-Tec'
 ];
 
 export function normalizeManufacturer(value) {
@@ -163,6 +156,15 @@ export const MANUFACTURER_BRANDS = {
     mark: '—',
     hint: 'bez značky alebo neoznačený výrobca',
     isKnown: false
+  },
+  bauhaus: {
+    label: 'Bauhaus',
+    bg: '#ea580c',
+    fg: '#ffffff',
+    accent: '#dc2626',
+    mark: 'B',
+    hint: 'červeno-oranžový obal (Wisent, Stabilit)',
+    isKnown: true
   },
   fischer: {
     label: 'Fischer',
@@ -184,15 +186,6 @@ export const MANUFACTURER_BRANDS = {
     hint: 'modrá alebo modro-oranžová (MB, ML, MQ, reliéf „m“)',
     isKnown: true
   },
-  wurth: {
-    label: 'Würth',
-    bg: '#cc0000',
-    fg: '#ffffff',
-    accent: '#1f2937',
-    mark: 'W',
-    hint: 'červené balenie, „AW“ na hlave alebo logo Würth',
-    isKnown: true
-  },
   spax: {
     label: 'Spax',
     bg: '#15803d',
@@ -202,76 +195,14 @@ export const MANUFACTURER_BRANDS = {
     hint: 'zelený akcent, drážka T-STAR plus, písmeno „S“ na hlave',
     isKnown: true
   },
-  hilti: {
-    label: 'Hilti',
-    bg: '#d91f26',
+  'rapi-tec': {
+    label: 'Rapi-Tec',
+    bg: '#0369a1',
     fg: '#ffffff',
-    accent: '#111827',
-    mark: 'H',
-    hint: 'sýto červený plast alebo kazeta, nápis „HILTI“',
-    isKnown: true
-  },
-  rawlplug: {
-    label: 'Rawlplug',
-    bg: '#1e3a8a',
-    fg: '#ffffff',
-    accent: '#60a5fa',
+    accent: '#facc15',
     mark: 'R',
-    hint: 'tmavomodré balenie, logo / značka „R“',
-    isKnown: true
-  },
-  tox: {
-    label: 'Tox',
-    bg: '#b91c1c',
-    fg: '#ffffff',
-    accent: '#fecaca',
-    mark: 'T',
-    hint: 'červená hmoždinka (Tri, Barracuda, Allzweckdübel)',
-    isKnown: true
-  },
-  klimas: {
-    label: 'Klimas',
-    bg: '#047857',
-    fg: '#ffffff',
-    accent: '#dc2626',
-    mark: 'K',
-    hint: 'zelené/červené balenie, značka „WK“ na hlave skrutky',
-    isKnown: true
-  },
-  bauhaus: {
-    label: 'Bauhaus',
-    bg: '#ea580c',
-    fg: '#ffffff',
-    accent: '#dc2626',
-    mark: 'B',
-    hint: 'červeno-oranžový obal (Wisent, Stabilit)',
-    isKnown: true
-  },
-  hornbach: {
-    label: 'Hornbach',
-    bg: '#f97316',
-    fg: '#111827',
-    accent: '#111827',
-    mark: 'H',
-    hint: 'oranžový obal Hornbach (Dresselhaus)',
-    isKnown: true
-  },
-  obi: {
-    label: 'OBI',
-    bg: '#ea580c',
-    fg: '#ffffff',
-    accent: '#1e293b',
-    mark: 'O',
-    hint: 'oranžový obal OBI (LUX-TOOLS)',
-    isKnown: true
-  },
-  kutil: {
-    label: 'Kutil',
-    bg: '#0f766e',
-    fg: '#ffffff',
-    accent: '#99f6e4',
-    mark: 'K',
-    hint: 'predajné balenie Kutil',
+    split: true,
+    hint: 'modro-žlté balenie, logo „RAPI-TEC“ / „RT“ na hlave',
     isKnown: true
   }
 };

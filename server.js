@@ -365,17 +365,12 @@ PRAVIDLÁ PRESNÉHO ROZPOZNÁVANIA:
 6. VÝROBCA PODĽA LOGA, RAZBY ALEBO FARBY (manufacturer, manufacturerConfidence, manufacturerHint):
    - Fischer: dvojzložková červeno-sivá hmoždinka (DuoPower / DuoTec), logo "fischer", lisované "f" / "SX" / "UX" / "SXR".
    - Mungo: čierno-červené alebo žlto-čierne balenie, modrá alebo sivá hmoždinka s lisovaným "M" / "mungo" / "MB" / "MU".
-   - Tox: výrazne červená hmoždinka (Tri, Liquix, Barracuda) alebo červeno-biele logo "TOX".
-   - Hilti: červené balenie/kufor s bielym "HILTI", lisované "H" / "HUD".
-   - Würth: bielo-červeno-čierne balenie "WÜRTH".
    - Spax: zelená krabička, žlto-čierne logo "SPAX", hlava T-STAR plus, vlnitý závit.
    - Bauhaus: červeno-biely štítok "BAUHAUS" / "PROBAU" / "WISENT" / "STABILIT".
-   - Rawlplug: červeno-biele / oranžovo-čierne balenie "RAWLPLUG".
-   - Klimas: žlto-modré balenie "KLIMAS Wkręt-met".
-   - Hornbach / OBI / Kutil: ak je čitateľný štítok predajne.
+   - Rapi-Tec: modro-žlté balenie, logo "RAPI-TEC", razba "RT" / "Rapi-Tec" na hlave vrutu.
    - Ak je logo/razba čitateľná alebo ide o jednoznačnú červeno-sivú DuoPower: nastav manufacturerConfidence="high".
-   - Ak ide len o odhad podľa farby bez loga: nastav manufacturerConfidence="medium" alebo "low" a v manufacturerHint uveď krátky dôvod (napr. "červená farba pripomína Tox").
-   - Ak výrobcu nevieš určiť vôbec (napr. obyčajná sivá hmoždinka bez loga): nastav manufacturer="No name", manufacturerConfidence="low" a manufacturerHint="".`;
+   - Ak ide len o odhad podľa farby bez loga: nastav manufacturerConfidence="medium" alebo "low" a v manufacturerHint uveď krátky dôvod (napr. "modro-žlté balenie pripomína Rapi-Tec").
+   - Ak výrobcu nevieš určiť vôbec alebo nejde o žiadnu z uvedených značiek: nastav manufacturer="No name", manufacturerConfidence="low" a manufacturerHint="".`;
 
 function normalizeDimensions(threadSizeRaw, diameterRaw, lengthRaw) {
   const trimmed = String(threadSizeRaw || '').trim();
