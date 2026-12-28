@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.7.2';
+export const APP_VERSION = '1.7.3';
 
 export const CATEGORIES = [
   { id: 'all', label: 'Všetko' },
@@ -58,7 +58,7 @@ export const THREAD_PRESET_GROUPS = [
   {
     id: 'murivo',
     label: 'Murivo / hmoždinky',
-    presets: ['5×25', '6×30', '6×40', '8×40', '8×50', '8×60', '10×50', '10×60', '10×80', '12×60', '7,5×72', '7,5×112']
+    presets: ['5×25', '6×30', '6×40', '8×36', '8×40', '8×50', '8×60', '10×50', '10×60', '10×80', '12×60', '7,5×72', '7,5×112']
   }
 ];
 
@@ -109,6 +109,7 @@ export const ITEM_TEMPLATES = {
     { label: 'HM (Molly dutinová)', name: 'Hmoždinka HM (Molly) dutinová', plugCode: 'HM', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: 'S golierom (L/K/R)', material: 'Kov (duté steny)', finish: 'Zinok biely', notes: 'Kovová dutinová do dosiek (roztiahnutie kliešťami / skrutkou)' },
     { label: 'GB (Pórobetón)', name: 'Hmoždinka GB do pórobetónu', plugCode: 'GB', usage: 'murivo', threadGroup: 'murivo', headType: '', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Špirálové rebrá na kotvenie do pórobetónu (Ytong)' },
     { label: 'FUR / SXR (Rámová)', name: 'Hmoždinka FUR/SXR rámová', plugCode: 'SXR', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Predĺžená na okenné rámy, zárubne a hranoly' },
+    { label: 'Na sťahovaciu pásku', name: 'Hmoždinka na sťahovaciu pásku', usage: 'murivo', threadGroup: 'murivo', headType: 'Pre sťahovaciu pásku', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Montáž káblových / sťahovacích pások (napr. 8×36 čierna)' },
     { label: 'Chemická kotva', name: 'Chemická kotva / sitko', usage: 'murivo', threadGroup: 'murivo', material: 'Oceľ' }
   ],
   ine: [
@@ -166,7 +167,8 @@ export const WALL_PLUG_HEAD_OPTIONS = [
   'Zápustná (so skrutkou)',
   'Široký golier / lem',
   'S okom / háčikom',
-  'Krídelková (dutinová)'
+  'Krídelková (dutinová)',
+  'Pre sťahovaciu pásku'
 ];
 
 export const HEAD_SUGGESTIONS = [
