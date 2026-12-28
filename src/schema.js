@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.12.1';
+export const APP_VERSION = '1.12.2';
 
 export const CATEGORIES = [
   { id: 'all', label: 'Všetko' },
@@ -101,15 +101,15 @@ export const ITEM_TEMPLATES = {
   ],
   hmozdinka: [
     { label: 'S / SX (Rozperná)', name: 'Hmoždinka S/SX rozperná', photoQuery: 'hmoždinka SX rozperná Fischer', plugCode: 'SX', usage: 'murivo', threadGroup: 'murivo', headType: 'Bez goliera (prievlačná)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Plné materiály (betón, plná tehla)' },
-    { label: 'UX (Univerzálna)', name: 'Hmoždinka UX univerzálna', photoQuery: 'hmoždinka UX univerzálna Fischer', plugCode: 'UX', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Uzlovacia do plných aj dutých materiálov' },
-    { label: 'L / K / R (S golierom)', name: 'Hmoždinka s golierom (L/K/R)', photoQuery: 'nylonová hmoždinka s golierom', plugCode: 'L', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'S plochým nákružkom proti zapadnutiu do dutiny' },
-    { label: 'N (Natĺkacia)', name: 'Hmoždinka N natĺkacia', photoQuery: 'natĺkacia hmoždinka s vrutom', plugCode: 'N', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Zinok biely', notes: 'So zatĺkacím vrutom na rýchlu montáž líšt a profilov' },
+    { label: 'UX (Univerzálna)', name: 'Hmoždinka UX univerzálna', photoQuery: 'hmoždinka UX univerzálna Fischer', plugCode: 'UX', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Uzlovacia do plných aj dutých materiálov' },
+    { label: 'S golierom', name: 'Hmoždinka s golierom', photoQuery: 'nylonová hmoždinka s golierom', plugCode: 'L', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'S plochým nákružkom proti zapadnutiu do dutiny' },
+    { label: 'N (Natĺkacia)', name: 'Hmoždinka N natĺkacia', photoQuery: 'natĺkacia hmoždinka s vrutom', plugCode: 'N', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom', material: 'Plast / Nylon', finish: 'Zinok biely', notes: 'So zatĺkacím vrutom na rýchlu montáž líšt a profilov' },
     { label: 'GK (Sadrokartón plast)', name: 'Hmoždinka GK do sadrokartónu', photoQuery: 'hmoždinka GK sadrokartón plastová', plugCode: 'GK', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: '', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Samovŕtacia plastová priamo do sadrokartónu' },
     { label: 'GKM (Sadrokartón kov)', name: 'Hmoždinka GKM do sadrokartónu', photoQuery: 'hmoždinka GKM kovová sadrokartón', plugCode: 'GKM', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: '', material: 'Kov (duté steny)', finish: 'Zinok biely', notes: 'Samovŕtacia kovová priamo do sadrokartónu' },
-    { label: 'HM (Molly dutinová)', name: 'Hmoždinka HM (Molly) dutinová', photoQuery: 'kovová dutinová hmoždinka Molly HM', plugCode: 'HM', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: 'S golierom (L/K/R)', material: 'Kov (duté steny)', finish: 'Zinok biely', notes: 'Kovová dutinová do dosiek (roztiahnutie kliešťami / skrutkou)' },
+    { label: 'HM (Molly dutinová)', name: 'Hmoždinka HM (Molly) dutinová', photoQuery: 'kovová dutinová hmoždinka Molly HM', plugCode: 'HM', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: 'S golierom', material: 'Kov (duté steny)', finish: 'Zinok biely', notes: 'Kovová dutinová do dosiek (roztiahnutie kliešťami / skrutkou)' },
     { label: 'GB (Pórobetón)', name: 'Hmoždinka GB do pórobetónu', photoQuery: 'hmoždinka GB do pórobetónu ytong', plugCode: 'GB', usage: 'murivo', threadGroup: 'murivo', headType: '', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Špirálové rebrá na kotvenie do pórobetónu (Ytong)' },
-    { label: 'FUR / SXR (Rámová)', name: 'Hmoždinka FUR/SXR rámová', photoQuery: 'rámová hmoždinka SXR Fischer', plugCode: 'SXR', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Predĺžená na okenné rámy, zárubne a hranoly' },
-    { label: 'DuoPower (Fischer)', name: 'Hmoždinka Fischer DuoPower', photoQuery: 'Fischer DuoPower hmoždinka', plugCode: 'DuoPower', manufacturer: 'Fischer', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Dvojzložková červeno-sivá (Fischer) — do plných, dutých aj doskových materiálov' },
+    { label: 'FUR / SXR (Rámová)', name: 'Hmoždinka FUR/SXR rámová', photoQuery: 'rámová hmoždinka SXR Fischer', plugCode: 'SXR', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Predĺžená na okenné rámy, zárubne a hranoly' },
+    { label: 'DuoPower (Fischer)', name: 'Hmoždinka Fischer DuoPower', photoQuery: 'Fischer DuoPower hmoždinka', plugCode: 'DuoPower', manufacturer: 'Fischer', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Dvojzložková červeno-sivá (Fischer) — do plných, dutých aj doskových materiálov' },
     { label: 'Na sťahovaciu pásku', name: 'Hmoždinka na sťahovaciu pásku', photoQuery: 'hmoždinka na sťahovaciu pásku čierna', usage: 'murivo', threadGroup: 'murivo', headType: 'Pre sťahovaciu pásku', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Montáž káblových / sťahovacích pások (napr. 8×36 čierna)' },
     { label: 'Chemická kotva', name: 'Chemická kotva / sitko', photoQuery: 'chemická kotva sitko kartuša', usage: 'murivo', threadGroup: 'murivo', material: 'Oceľ' }
   ],
@@ -261,7 +261,7 @@ export const FINISH_SUGGESTIONS = [
 ];
 
 export const WALL_PLUG_HEAD_OPTIONS = [
-  'S golierom (L/K/R)',
+  'S golierom',
   'Bez goliera (prievlačná)',
   'Zápustná (so skrutkou)',
   'Široký golier / lem',

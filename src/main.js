@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.12.1';
+} from './firebase.js?v=1.12.2';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.12.1';
+} from './csvImport.js?v=1.12.2';
 import {
   CATALOG_SECTIONS,
   findMatchingTemplateForItem,
@@ -33,7 +33,7 @@ import {
   getMergedList,
   makeBuiltinTemplateId,
   mergeCatalogTemplates
-} from './catalog.js?v=1.12.1';
+} from './catalog.js?v=1.12.2';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -70,7 +70,7 @@ import {
   THREAD_PRESETS,
   USAGE_OPTIONS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.12.1';
+} from './schema.js?v=1.12.2';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -2658,7 +2658,7 @@ function refreshHeadChipsForCategory(category) {
     labelEl.textContent = isPlug ? 'Typ goliera / hlava hmoždinky' : 'Typ hlavy / tvar';
   }
   if (inputEl) {
-    inputEl.placeholder = isPlug ? 'napr. S golierom (L/K/R), Bez goliera' : 'napr. Zápustná';
+    inputEl.placeholder = isPlug ? 'napr. S golierom, Bez goliera' : 'napr. Zápustná';
   }
   const options = isPlug
     ? getMergedList('plugHeads', state.catalogDocs).values

@@ -353,7 +353,7 @@ PRAVIDLÁ PRESNÉHO ROZPOZNÁVANIA:
    - Kríž s 4 malými pomocnými ryskami medzi ramenami = "PZ2" (alebo PZ1/PZ3), čistý kríž bez rysiek = "PH2".
    - 6-cípa hviezda = "TX15" / "TX20" / "TX25" / "TX30".
    - Vnútorný 6-hran = "Imbus". Vonkajšia 6-hranná hlava/matica = "Kľúč 8" / "Kľúč 10" / "Kľúč 13" / "Kľúč 17" (pre M5=Kľúč 8, M6=Kľúč 10, M8=Kľúč 13, M10=Kľúč 17).
-   - Tvar hlavy používaj z názvov: "Zápustná", "Šesťhranná", "Polguľatá", "Valcová", "Taniérova", "Šošovková", "Bez hlavy (červík)" alebo pre hmoždinky: "S golierom (L/K/R)", "Bez goliera (prievlačná)", "Pre sťahovaciu pásku", alebo "".
+   - Tvar hlavy používaj z názvov: "Zápustná", "Šesťhranná", "Polguľatá", "Valcová", "Taniérova", "Šošovková", "Bez hlavy (červík)" alebo pre hmoždinky: "S golierom", "Bez goliera (prievlačná)", "Pre sťahovaciu pásku", alebo "".
 3. ZÁVIT, MATERIÁL A POVRCH:
    - Jemný rovnomerný závit s plochým koncom = metrický ("M3", "M4", "M5", "M6", "M8", "M10", "M12").
    - Hrubý ostrý závit so špicou = vrut/skrutka do dreva alebo univerzálna ("3,5×35", "4×40", "5×60" — použi znak ×).
