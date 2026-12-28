@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.6.1';
+} from './firebase.js?v=1.6.2';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.6.1';
+} from './csvImport.js?v=1.6.2';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -54,7 +54,7 @@ import {
   THREAD_PRESET_GROUPS,
   THREAD_PRESETS,
   USAGE_OPTIONS
-} from './schema.js?v=1.6.1';
+} from './schema.js?v=1.6.2';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -1172,6 +1172,7 @@ function prepareItemModalForm(item = null) {
   setAiBadge('', '');
   clearAiCatalogMatch();
   document.getElementById('btn-delete-item').classList.toggle('hidden', !item);
+  document.getElementById('btn-duplicate-item').classList.toggle('hidden', !item);
   renderTemplatePresets(cat);
   openModal('modal-item');
 }
@@ -2659,6 +2660,19 @@ function bindEvents() {
     } catch {
       showToast('Nepodarilo sa zmazať položku.', true);
     }
+  });
+
+  document.getElementById('btn-duplicate-item').addEventListener('click', () => {
+    document.getElementById('field-id').value = '';
+    document.getElementById('modal-item-title').textContent = 'Nová položka (kópia)';
+    document.getElementById('btn-delete-item').classList.add('hidden');
+    document.getElementById('btn-duplicate-item').classList.add('hidden');
+    const threadInput = document.getElementById('field-thread');
+    if (threadInput) {
+      threadInput.focus();
+      threadInput.select();
+    }
+    showToast('Kópia pripravená — uprav zmeny a klikni Uložiť.');
   });
 
   // Add / Edit box
