@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.7.1';
+} from './firebase.js?v=1.7.2';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.7.1';
+} from './csvImport.js?v=1.7.2';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -56,8 +56,9 @@ import {
   suggestDriveForDiameter,
   THREAD_PRESET_GROUPS,
   THREAD_PRESETS,
-  USAGE_OPTIONS
-} from './schema.js?v=1.7.1';
+  USAGE_OPTIONS,
+  WALL_PLUG_HEAD_OPTIONS
+} from './schema.js?v=1.7.2';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -1176,6 +1177,7 @@ function prepareItemModalForm(item = null) {
   state.activeThreadGroup = pickDefaultThreadGroup(cat, inferredUsage);
   renderThreadPresetSelector();
   refreshDriveChipsForDiameter(item?.diameterMm ?? null);
+  refreshHeadChipsForCategory(cat);
 
   if (!item) {
     setNameAutoMode(true);
@@ -2152,6 +2154,22 @@ function fillQuickChips(containerId, targetInputId, values, formatLabel = (v) =>
   });
 }
 
+function refreshHeadChipsForCategory(category) {
+  const isPlug = category === 'hmozdinka';
+  const labelEl = document.querySelector('label[for="field-head"]');
+  const inputEl = document.getElementById('field-head');
+  if (labelEl) {
+    labelEl.textContent = isPlug ? 'Typ goliera / hlava hmoždinky' : 'Typ hlavy / tvar';
+  }
+  if (inputEl) {
+    inputEl.placeholder = isPlug ? 'napr. S golierom (L/K/R), Bez goliera' : 'napr. Zápustná';
+  }
+  const options = isPlug ? WALL_PLUG_HEAD_OPTIONS : HEAD_SUGGESTIONS.slice(0, 5);
+  fillQuickChips('head-quick-chips', 'field-head', options, (v) => String(v), () => {
+    syncFromThreadInput({ updateDrive: true });
+  });
+}
+
 function populateDatalists() {
   document.getElementById('field-category').innerHTML = ITEM_CATEGORIES.map((c) => `<option value="${c.id}">${escapeHtml(c.label)}</option>`).join('');
   document.getElementById('field-usage').innerHTML = [
@@ -2178,9 +2196,7 @@ function populateDatalists() {
     }
     syncAutoItemName();
   });
-  fillQuickChips('head-quick-chips', 'field-head', HEAD_SUGGESTIONS.slice(0, 5), (v) => String(v), () => {
-    syncFromThreadInput({ updateDrive: true });
-  });
+  refreshHeadChipsForCategory('skrutka');
   refreshDriveChipsForDiameter(null);
   fillQuickChips('material-quick-chips', 'field-material', MATERIAL_SUGGESTIONS.slice(0, 5), (v) => String(v), () => {
     syncAutoItemName();
@@ -2198,6 +2214,7 @@ function populateDatalists() {
   document.getElementById('field-category').addEventListener('change', (e) => {
     const cat = e.target.value;
     renderTemplatePresets(cat);
+    refreshHeadChipsForCategory(cat);
     state.activeThreadGroup = pickDefaultThreadGroup(cat, document.getElementById('field-usage').value);
     renderThreadPresetSelector();
     syncFromThreadInput({ updateDrive: true });

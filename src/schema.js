@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.7.1';
+export const APP_VERSION = '1.7.2';
 
 export const CATEGORIES = [
   { id: 'all', label: 'Všetko' },
@@ -160,6 +160,15 @@ export const FINISH_SUGGESTIONS = [
   'Fosfátovaná (sadrokartón)'
 ];
 
+export const WALL_PLUG_HEAD_OPTIONS = [
+  'S golierom (L/K/R)',
+  'Bez goliera (prievlačná)',
+  'Zápustná (so skrutkou)',
+  'Široký golier / lem',
+  'S okom / háčikom',
+  'Krídelková (dutinová)'
+];
+
 export const HEAD_SUGGESTIONS = [
   'Šesťhranná',
   'Zápustná',
@@ -168,8 +177,7 @@ export const HEAD_SUGGESTIONS = [
   'Taniérova',
   'Šošovková',
   'Bez hlavy (červík)',
-  'S golierom (L/K/R)',
-  'Bez goliera (prievlačná)'
+  ...WALL_PLUG_HEAD_OPTIONS
 ];
 
 // Matrix from KUTIL.cz reference table (diameter in mm -> PH/PZ, Torx, Imbus, Hex wrench)
