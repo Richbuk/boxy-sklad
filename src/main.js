@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.9.0';
+} from './firebase.js?v=1.9.1';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.9.0';
+} from './csvImport.js?v=1.9.1';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -61,7 +61,7 @@ import {
   THREAD_PRESETS,
   USAGE_OPTIONS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.9.0';
+} from './schema.js?v=1.9.1';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -1115,6 +1115,7 @@ function renderManufacturerQuickChips() {
     btn.addEventListener('click', () => {
       input.value = btn.dataset.mfgChip;
       syncManufacturerPreview({ showHint: true });
+      dismissMobileKeyboard();
     });
   });
 
@@ -1303,6 +1304,12 @@ function prepareItemModalForm(item = null) {
   document.getElementById('btn-delete-item').classList.toggle('hidden', !item);
   document.getElementById('btn-duplicate-item').classList.toggle('hidden', !item);
   renderTemplatePresets(cat);
+  syncQuickChipActive('length-quick-chips', 'field-length');
+  syncQuickChipActive('material-quick-chips', 'field-material');
+  syncQuickChipActive('finish-quick-chips', 'field-finish');
+  syncQuickChipActive('qty-quick-chips', 'field-qty');
+  syncQuickChipActive('thread-quick-chips', 'field-thread');
+  dismissMobileKeyboard();
   openModal('modal-item');
 }
 
@@ -2236,8 +2243,31 @@ function renderTemplatePresets(category) {
       } else {
         syncAutoItemName(true);
       }
+      syncQuickChipActive('head-quick-chips', 'field-head');
+      syncQuickChipActive('drive-quick-chips', 'field-drive');
+      syncQuickChipActive('material-quick-chips', 'field-material');
+      syncQuickChipActive('finish-quick-chips', 'field-finish');
+      dismissMobileKeyboard();
       showToast(`Šablóna „${tpl.label}“ aplikovaná.`);
     });
+  });
+}
+
+function dismissMobileKeyboard() {
+  const active = document.activeElement;
+  if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+    active.blur();
+  }
+}
+
+function syncQuickChipActive(containerId, targetInputId) {
+  const container = document.getElementById(containerId);
+  const input = document.getElementById(targetInputId);
+  if (!container || !input) return;
+  const curNorm = stripDiacritics(input.value.trim());
+  container.querySelectorAll('[data-chip-val]').forEach((btn) => {
+    const valNorm = stripDiacritics(String(btn.dataset.chipVal ?? '').trim());
+    btn.classList.toggle('active', curNorm !== '' && valNorm === curNorm);
   });
 }
 
@@ -2255,10 +2285,12 @@ function fillQuickChips(containerId, targetInputId, values, formatLabel = (v) =>
       if (input) {
         input.value = btn.dataset.chipVal;
         if (typeof onSelect === 'function') onSelect(btn.dataset.chipVal);
-        input.focus();
+        syncQuickChipActive(containerId, targetInputId);
       }
+      dismissMobileKeyboard();
     });
   });
+  syncQuickChipActive(containerId, targetInputId);
 }
 
 function refreshHeadChipsForCategory(category) {
@@ -2893,10 +2925,10 @@ function bindEvents() {
     document.getElementById('modal-item-title').textContent = 'Nová položka (kópia)';
     document.getElementById('btn-delete-item').classList.add('hidden');
     document.getElementById('btn-duplicate-item').classList.add('hidden');
+    dismissMobileKeyboard();
     const threadInput = document.getElementById('field-thread');
     if (threadInput) {
-      threadInput.focus();
-      threadInput.select();
+      threadInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
     showToast('Kópia pripravená — uprav zmeny a klikni Uložiť.');
   });
