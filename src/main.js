@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.6.3';
+} from './firebase.js?v=1.6.4';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.6.3';
+} from './csvImport.js?v=1.6.4';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -54,7 +54,7 @@ import {
   THREAD_PRESET_GROUPS,
   THREAD_PRESETS,
   USAGE_OPTIONS
-} from './schema.js?v=1.6.3';
+} from './schema.js?v=1.6.4';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -2082,6 +2082,21 @@ function renderTemplatePresets(category) {
       if (tpl.driveType !== undefined) document.getElementById('field-drive').value = tpl.driveType;
       if (tpl.material !== undefined) document.getElementById('field-material').value = tpl.material;
       if (tpl.finish !== undefined) document.getElementById('field-finish').value = tpl.finish;
+      if (tpl.plugCode) {
+        const threadEl = document.getElementById('field-thread');
+        if (threadEl) {
+          const stripped = threadEl.value.trim().replace(/^(?:SXR|SX|UX|GKM|GK|FUR|GB|HM|S|N|L|K|R)\s+/i, '');
+          threadEl.value = stripped ? `${tpl.plugCode} ${stripped}` : `${tpl.plugCode} `;
+        }
+      }
+      if (tpl.notes !== undefined) {
+        const notesEl = document.getElementById('field-notes');
+        const currentNote = notesEl?.value.trim() || '';
+        const isTemplateNote = templates.some((t) => t.notes && t.notes === currentNote);
+        if (notesEl && (!currentNote || isTemplateNote)) {
+          notesEl.value = tpl.notes;
+        }
+      }
       if (tpl.threadGroup) {
         state.activeThreadGroup = tpl.threadGroup;
         renderThreadPresetSelector();

@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.6.3';
+export const APP_VERSION = '1.6.4';
 
 export const CATEGORIES = [
   { id: 'all', label: 'Všetko' },
@@ -100,10 +100,15 @@ export const ITEM_TEMPLATES = {
     { label: 'Zúbkovaná', name: 'Podložka vejárová zúbkovaná', usage: 'metricke', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' }
   ],
   hmozdinka: [
-    { label: 'Univerzálna', name: 'Hmoždinka univerzálna', usage: 'murivo', threadGroup: 'murivo', material: 'Plast / Nylon' },
-    { label: 'Sadrokartón', name: 'Hmoždinka do sadrokartónu', usage: 'sadrokarton', threadGroup: 'sadrokarton', material: 'Kov (duté steny)' },
-    { label: 'Natĺkacia', name: 'Hmoždinka natĺkacia', usage: 'murivo', threadGroup: 'murivo', material: 'Plast / Nylon' },
-    { label: 'Rámová', name: 'Hmoždinka rámová predĺžená', usage: 'murivo', threadGroup: 'murivo', material: 'Plast / Nylon' },
+    { label: 'S / SX (Rozperná)', name: 'Hmoždinka S/SX rozperná', plugCode: 'SX', usage: 'murivo', threadGroup: 'murivo', headType: 'Bez goliera (prievlačná)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Plné materiály (betón, plná tehla)' },
+    { label: 'UX (Univerzálna)', name: 'Hmoždinka UX univerzálna', plugCode: 'UX', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Uzlovacia do plných aj dutých materiálov' },
+    { label: 'L / K / R (S golierom)', name: 'Hmoždinka s golierom (L/K/R)', plugCode: 'L', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'S plochým nákružkom proti zapadnutiu do dutiny' },
+    { label: 'N (Natĺkacia)', name: 'Hmoždinka N natĺkacia', plugCode: 'N', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Zinok biely', notes: 'So zatĺkacím vrutom na rýchlu montáž líšt a profilov' },
+    { label: 'GK (Sadrokartón plast)', name: 'Hmoždinka GK do sadrokartónu', plugCode: 'GK', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: '', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Samovŕtacia plastová priamo do sadrokartónu' },
+    { label: 'GKM (Sadrokartón kov)', name: 'Hmoždinka GKM do sadrokartónu', plugCode: 'GKM', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: '', material: 'Kov (duté steny)', finish: 'Zinok biely', notes: 'Samovŕtacia kovová priamo do sadrokartónu' },
+    { label: 'HM (Molly dutinová)', name: 'Hmoždinka HM (Molly) dutinová', plugCode: 'HM', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: 'S golierom (L/K/R)', material: 'Kov (duté steny)', finish: 'Zinok biely', notes: 'Kovová dutinová do dosiek (roztiahnutie kliešťami / skrutkou)' },
+    { label: 'GB (Pórobetón)', name: 'Hmoždinka GB do pórobetónu', plugCode: 'GB', usage: 'murivo', threadGroup: 'murivo', headType: '', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Špirálové rebrá na kotvenie do pórobetónu (Ytong)' },
+    { label: 'FUR / SXR (Rámová)', name: 'Hmoždinka FUR/SXR rámová', plugCode: 'SXR', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Predĺžená na okenné rámy, zárubne a hranoly' },
     { label: 'Chemická kotva', name: 'Chemická kotva / sitko', usage: 'murivo', threadGroup: 'murivo', material: 'Oceľ' }
   ],
   ine: [
@@ -140,7 +145,9 @@ export const HEAD_SUGGESTIONS = [
   'Valcová',
   'Taniérova',
   'Šošovková',
-  'Bez hlavy (červík)'
+  'Bez hlavy (červík)',
+  'S golierom (L/K/R)',
+  'Bez goliera (prievlačná)'
 ];
 
 // Matrix from KUTIL.cz reference table (diameter in mm -> PH/PZ, Torx, Imbus, Hex wrench)
@@ -307,19 +314,24 @@ export function buildAutoItemName({
 }
 
 export function parseThreadSpec(raw) {
-  const clean = String(raw || '')
-    .trim()
+  const trimmed = String(raw || '').trim();
+  const plugMatch = trimmed.match(/^(SXR|SX|UX|GKM|GK|FUR|GB|HM|S|N|L|K|R)\s+(.+)$/i);
+  const plugPrefix = plugMatch ? plugMatch[1].toUpperCase() : '';
+  const body = plugMatch ? plugMatch[2] : trimmed;
+
+  const cleanBody = body
     .replace(/\s*[xX*×]\s*/g, '×')
     .replace(/^m(\d)/, 'M$1');
-  const isMetric = /^M\d/i.test(clean);
-  const m = clean.match(/^M?(\d+(?:[.,]\d+)?)(?:×(\d+(?:[.,]\d+)?))?$/i);
+  const normalized = plugPrefix ? `${plugPrefix} ${cleanBody}` : cleanBody;
+  const isMetric = !plugPrefix && /^M\d/i.test(cleanBody);
+  const m = cleanBody.match(/^M?(\d+(?:[.,]\d+)?)(?:×(\d+(?:[.,]\d+)?))?(?:\s*(?:L|K|R))?$/i);
   if (!m) {
-    return { normalized: clean, isMetric, diameterMm: null, lengthMm: null };
+    return { normalized, isMetric, diameterMm: null, lengthMm: null };
   }
   const d = Number(m[1].replace(',', '.'));
   const l = m[2] ? Number(m[2].replace(',', '.')) : null;
   return {
-    normalized: clean,
+    normalized,
     isMetric,
     diameterMm: Number.isFinite(d) && d > 0 ? d : null,
     lengthMm: l && Number.isFinite(l) && l > 0 ? l : null
