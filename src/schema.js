@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.7.3';
+export const APP_VERSION = '1.7.4';
 
 export const CATEGORIES = [
   { id: 'all', label: 'Všetko' },
@@ -109,6 +109,7 @@ export const ITEM_TEMPLATES = {
     { label: 'HM (Molly dutinová)', name: 'Hmoždinka HM (Molly) dutinová', plugCode: 'HM', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: 'S golierom (L/K/R)', material: 'Kov (duté steny)', finish: 'Zinok biely', notes: 'Kovová dutinová do dosiek (roztiahnutie kliešťami / skrutkou)' },
     { label: 'GB (Pórobetón)', name: 'Hmoždinka GB do pórobetónu', plugCode: 'GB', usage: 'murivo', threadGroup: 'murivo', headType: '', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Špirálové rebrá na kotvenie do pórobetónu (Ytong)' },
     { label: 'FUR / SXR (Rámová)', name: 'Hmoždinka FUR/SXR rámová', plugCode: 'SXR', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Predĺžená na okenné rámy, zárubne a hranoly' },
+    { label: 'DuoPower (Fischer)', name: 'Hmoždinka Fischer DuoPower', plugCode: 'DuoPower', manufacturer: 'Fischer', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Dvojzložková červeno-sivá (Fischer) — do plných, dutých aj doskových materiálov' },
     { label: 'Na sťahovaciu pásku', name: 'Hmoždinka na sťahovaciu pásku', usage: 'murivo', threadGroup: 'murivo', headType: 'Pre sťahovaciu pásku', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Montáž káblových / sťahovacích pások (napr. 8×36 čierna)' },
     { label: 'Chemická kotva', name: 'Chemická kotva / sitko', usage: 'murivo', threadGroup: 'murivo', material: 'Oceľ' }
   ],
@@ -136,6 +137,7 @@ export const MANUFACTURER_SUGGESTIONS = [
   'No name',
   'Bauhaus',
   'Fischer',
+  'Mungo',
   'Würth',
   'Spax',
   'Hilti',
@@ -347,8 +349,10 @@ export function buildAutoItemName({
 
 export function parseThreadSpec(raw) {
   const trimmed = String(raw || '').trim();
-  const plugMatch = trimmed.match(/^(SXR|SX|UX|GKM|GK|FUR|GB|HM|S|N|L|K|R)\s+(.+)$/i);
-  const plugPrefix = plugMatch ? plugMatch[1].toUpperCase() : '';
+  const plugMatch = trimmed.match(/^(DuoPower|SXR|SX|UX|GKM|GK|FUR|GB|HM|S|N|L|K|R)\s+(.+)$/i);
+  const plugPrefix = plugMatch
+    ? (plugMatch[1].toLowerCase() === 'duopower' ? 'DuoPower' : plugMatch[1].toUpperCase())
+    : '';
   const body = plugMatch ? plugMatch[2] : trimmed;
 
   const cleanBody = body

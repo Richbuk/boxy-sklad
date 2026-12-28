@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.7.3';
+} from './firebase.js?v=1.7.4';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.7.3';
+} from './csvImport.js?v=1.7.4';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -58,7 +58,7 @@ import {
   THREAD_PRESETS,
   USAGE_OPTIONS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.7.3';
+} from './schema.js?v=1.7.4';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -2103,10 +2103,11 @@ function renderTemplatePresets(category) {
       if (tpl.driveType !== undefined) document.getElementById('field-drive').value = tpl.driveType;
       if (tpl.material !== undefined) document.getElementById('field-material').value = tpl.material;
       if (tpl.finish !== undefined) document.getElementById('field-finish').value = tpl.finish;
+      if (tpl.manufacturer !== undefined) document.getElementById('field-manufacturer').value = tpl.manufacturer;
       if (tpl.plugCode) {
         const threadEl = document.getElementById('field-thread');
         if (threadEl) {
-          const stripped = threadEl.value.trim().replace(/^(?:SXR|SX|UX|GKM|GK|FUR|GB|HM|S|N|L|K|R)\s+/i, '');
+          const stripped = threadEl.value.trim().replace(/^(?:DuoPower|SXR|SX|UX|GKM|GK|FUR|GB|HM|S|N|L|K|R)\s+/i, '');
           threadEl.value = stripped ? `${tpl.plugCode} ${stripped}` : `${tpl.plugCode} `;
         }
       }
@@ -2208,7 +2209,7 @@ function populateDatalists() {
     (v) => v.replace(' (sadrokartón)', ''),
     () => syncAutoItemName()
   );
-  fillQuickChips('manufacturer-quick-chips', 'field-manufacturer', ['No name', 'Bauhaus', 'Fischer', 'Würth', 'Spax', 'Hilti']);
+  fillQuickChips('manufacturer-quick-chips', 'field-manufacturer', ['No name', 'Bauhaus', 'Fischer', 'Mungo', 'Würth', 'Spax', 'Hilti']);
   fillQuickChips('qty-quick-chips', 'field-qty', QTY_PRESETS);
 
   document.getElementById('field-category').addEventListener('change', (e) => {
