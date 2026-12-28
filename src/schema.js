@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.13.0';
+export const APP_VERSION = '1.13.1';
 
 export const CATEGORIES = [
   { id: 'all', label: 'Všetko' },
@@ -84,7 +84,12 @@ export const ITEM_TEMPLATES = {
     { label: 'Imbus (valcová)', name: 'Skrutka valcová Imbus', photoQuery: 'skrutka valcová imbus DIN 912 nerez', usage: 'metricke', threadGroup: 'metricke_dlzky', headType: 'Valcová', driveType: 'Imbus 5', material: 'Nerez A2', finish: 'Bez úpravy' },
     { label: 'Samorezná / TEX', name: 'Skrutka samorezná do plechu', photoQuery: 'samorezná skrutka do plechu TEX', usage: 'plech', threadGroup: 'plech', headType: 'Polguľatá', driveType: 'PH2', material: 'Oceľ', finish: 'Zinok biely' },
     { label: 'Sadrokartón', name: 'Skrutka do sadrokartónu', photoQuery: 'skrutka do sadrokartónu čierna fosfátovaná', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: 'Zápustná', driveType: 'PH1', material: 'Oceľ', finish: 'Fosfátovaná (sadrokartón)' },
-    { label: 'Do betónu / muriva', name: 'Skrutka do betónu / rámová', photoQuery: 'skrutka do betónu rámová Torx', usage: 'murivo', threadGroup: 'murivo', headType: 'Zápustná', driveType: 'TX30', material: 'Oceľ', finish: 'Zinok biely' }
+    { label: 'Do betónu / muriva', name: 'Skrutka do betónu / rámová', photoQuery: 'skrutka do betónu rámová Torx', usage: 'murivo', threadGroup: 'murivo', headType: 'Zápustná', driveType: 'TX30', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Do dreva polguľatá TX', name: 'Skrutka do dreva polguľatá TX', photoQuery: 'skrutka do dreva polguľatá hlava Torx TX biely zinok', usage: 'drevo', threadGroup: 'drevo', headType: 'Polguľatá', driveType: 'TX20', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Do dreva PZ (biely zinok)', name: 'Skrutka do dreva zápustná PZ', photoQuery: 'vrut do dreva zápustný PZ2 biely zinok', usage: 'drevo', threadGroup: 'drevo', headType: 'Zápustná', driveType: 'PZ2', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Do dreva TX (žltý zinok)', name: 'Skrutka do dreva zápustná TX', photoQuery: 'vrut do dreva zápustný Torx TX žltý zinok', usage: 'drevo', threadGroup: 'drevo', headType: 'Zápustná', driveType: 'TX20', material: 'Oceľ', finish: 'Zinok žltý' },
+    { label: 'Konštrukčná taniérova TX', name: 'Skrutka konštrukčná taniérova TX', photoQuery: 'konštrukčná skrutka do dreva taniérova hlava Torx TX25', usage: 'drevo', threadGroup: 'drevo', headType: 'Taniérova', driveType: 'TX25', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Vrut šesťhranný (DIN 571)', name: 'Skrutka do dreva so šesťhrannou hlavou (DIN 571)', photoQuery: 'vrut do dreva šesťhranná hlava DIN 571 zinok', usage: 'drevo', threadGroup: 'drevo', headType: 'Šesťhranná', driveType: 'Kľúč 13', material: 'Oceľ', finish: 'Zinok biely', manufacturer: 'Bauhaus' }
   ],
   matica: [
     { label: 'Šesťhranná', name: 'Matica šesťhranná', photoQuery: 'matica šesťhranná DIN 934 zinok', usage: 'metricke', threadGroup: 'metricke', headType: 'Šesťhranná', driveType: 'Kľúč 10', material: 'Oceľ', finish: 'Zinok biely' },
@@ -111,7 +116,8 @@ export const ITEM_TEMPLATES = {
     { label: 'FUR / SXR (Rámová)', name: 'Hmoždinka FUR/SXR rámová', photoQuery: 'rámová hmoždinka SXR Fischer', plugCode: 'SXR', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Predĺžená na okenné rámy, zárubne a hranoly' },
     { label: 'DuoPower (Fischer)', name: 'Hmoždinka Fischer DuoPower', photoQuery: 'Fischer DuoPower hmoždinka', plugCode: 'DuoPower', manufacturer: 'Fischer', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Dvojzložková červeno-sivá (Fischer) — do plných, dutých aj doskových materiálov' },
     { label: 'Na sťahovaciu pásku', name: 'Hmoždinka na sťahovaciu pásku', photoQuery: 'hmoždinka na sťahovaciu pásku čierna', usage: 'murivo', threadGroup: 'murivo', headType: 'Pre sťahovaciu pásku', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Montáž káblových / sťahovacích pások (napr. 8×36 čierna)' },
-    { label: 'Chemická kotva', name: 'Chemická kotva / sitko', photoQuery: 'chemická kotva sitko kartuša', usage: 'murivo', threadGroup: 'murivo', material: 'Oceľ' }
+    { label: 'Chemická kotva', name: 'Chemická kotva / sitko', photoQuery: 'chemická kotva sitko kartuša', usage: 'murivo', threadGroup: 'murivo', material: 'Oceľ' },
+    { label: 'UX bez goliera (prievlačná)', name: 'Hmoždinka UX bez goliera (prievlačná)', photoQuery: 'Fischer UX bez goliera prievlačná hmoždinka', plugCode: 'UX', manufacturer: 'Fischer', usage: 'murivo', threadGroup: 'murivo', headType: 'Bez goliera (prievlačná)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Univerzálna uzlovacia hmoždinka na prievlačnú montáž' }
   ],
   ine: [
     { label: 'Závitová tyč', name: 'Závitová tyč', photoQuery: 'závitová tyč DIN 975 zinok', usage: 'metricke', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' },

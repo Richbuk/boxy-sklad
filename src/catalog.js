@@ -11,7 +11,7 @@ import {
   stripDiacritics,
   THREAD_PRESET_GROUPS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.13.0';
+} from './schema.js?v=1.13.1';
 
 export const CATALOG_SECTIONS = [
   { id: 'templates', label: 'Šablóny' },
