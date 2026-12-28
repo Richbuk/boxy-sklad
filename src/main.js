@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.6.2';
+} from './firebase.js?v=1.6.3';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.6.2';
+} from './csvImport.js?v=1.6.3';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -54,7 +54,7 @@ import {
   THREAD_PRESET_GROUPS,
   THREAD_PRESETS,
   USAGE_OPTIONS
-} from './schema.js?v=1.6.2';
+} from './schema.js?v=1.6.3';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -675,7 +675,7 @@ function renderItemCard(item) {
     <article class="item-card ${isLow ? 'low-stock' : ''}" data-edit-item="${escapeHtml(item.id)}">
       <div class="card-top">
         <div class="item-thumb">
-          ${item.photo ? `<img src="${escapeHtml(item.photo)}" alt="" loading="lazy" decoding="async" />` : categorySvg(item.category, 24)}
+          ${item.photo ? `<img src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)}" class="photo-zoomable" data-zoom-item="${escapeHtml(item.id)}" title="Klikni pre zväčšenie" loading="lazy" decoding="async" />` : categorySvg(item.category, 24)}
         </div>
         <div class="card-title-wrap">
           <h3 class="card-title">${escapeHtml(item.name)}</h3>
@@ -873,6 +873,13 @@ function renderContent() {
 function bindContentEvents(container) {
   container.querySelectorAll('[data-stop-prop]').forEach((el) => {
     el.addEventListener('click', (e) => e.stopPropagation());
+  });
+  container.querySelectorAll('[data-zoom-item]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const item = state.items.find((i) => i.id === el.dataset.zoomItem);
+      if (item?.photo) openPhotoViewer(item.photo, item.name || 'Náhľad fotky');
+    });
   });
   container.querySelectorAll('[data-edit-item]').forEach((el) => {
     el.addEventListener('click', () => {
@@ -1424,6 +1431,33 @@ async function handlePhotoAndIdentify(file) {
   }
 
   await runAiIdentify();
+}
+
+function openPhotoViewer(dataUrl, title = 'Náhľad fotky') {
+  if (!dataUrl) return;
+  const img = document.getElementById('photo-viewer-img');
+  const titleEl = document.getElementById('photo-viewer-title');
+  if (img) img.src = dataUrl;
+  if (titleEl) titleEl.textContent = title || 'Náhľad fotky';
+  openModal('modal-photo-viewer');
+}
+
+async function handlePhotoOnly(file) {
+  if (!file) return;
+  cancelActiveAiRequest();
+  setAiBadge('Spracovávam fotku…', 'busy');
+  clearAiCatalogMatch();
+
+  try {
+    const { ai, thumb } = await preparePhotoForAi(file, { aiMaxSide: 1440, includeThumb: true });
+    state.currentPhoto = thumb.dataUrl;
+    state.currentAiImage = ai;
+    setAiBadge('Fotka priložená', 'ok');
+    updatePhotoPreview(thumb.dataUrl, 'Fotografia priložená bez AI rozpoznania (môžeš kliknúť Rozpoznať znova).');
+  } catch (err) {
+    setAiBadge('', '');
+    showToast(err.message || 'Chyba pri spracovaní fotky.', true);
+  }
 }
 
 function resetBoxForm() {
@@ -2573,10 +2607,30 @@ function bindEvents() {
     e.target.value = '';
     if (f) void handlePhotoAndIdentify(f);
   });
+  document.getElementById('field-photo-only-camera').addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) void handlePhotoOnly(f);
+  });
   document.getElementById('field-photo-gallery').addEventListener('change', (e) => {
     const f = e.target.files?.[0];
     e.target.value = '';
     if (f) void handlePhotoAndIdentify(f);
+  });
+  const zoomCurrentPhoto = () => {
+    if (!state.currentPhoto) return;
+    const title = document.getElementById('field-name').value.trim() || 'Náhľad fotky';
+    openPhotoViewer(state.currentPhoto, title);
+  };
+  document.getElementById('photo-preview-img').addEventListener('click', zoomCurrentPhoto);
+  document.getElementById('btn-zoom-photo').addEventListener('click', zoomCurrentPhoto);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const viewer = document.getElementById('modal-photo-viewer');
+      if (viewer && !viewer.classList.contains('hidden')) {
+        closeModal('modal-photo-viewer');
+      }
+    }
   });
   document.getElementById('btn-retry-ai').addEventListener('click', () => {
     void runAiIdentify();

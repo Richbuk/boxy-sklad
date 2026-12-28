@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/icon.svg" />
-  <link rel="stylesheet" href="/src/style.css?v=1.6.2" />
+  <link rel="stylesheet" href="/src/style.css?v=1.6.3" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -147,7 +147,7 @@
 
     <footer class="app-footer no-print">
       <span>BoxySklad — evidencia spojovacieho materiálu</span>
-      <span class="dim-num">v1.6.2</span>
+      <span class="dim-num">v1.6.3</span>
     </footer>
   </div>
 
@@ -173,6 +173,10 @@
               <input id="field-photo-camera" type="file" accept="image/*" capture="environment" class="hidden" />
             </label>
             <label class="btn btn-secondary btn-sm">
+              <span>Odfotiť bez AI</span>
+              <input id="field-photo-only-camera" type="file" accept="image/*" capture="environment" class="hidden" />
+            </label>
+            <label class="btn btn-secondary btn-sm">
               <span>Vybrať z galérie</span>
               <input id="field-photo-gallery" type="file" accept="image/*" class="hidden" />
             </label>
@@ -184,8 +188,11 @@
           </div>
           <p class="ai-tip">Tip: Odfoť štítok krabičky alebo prilož mincu 1 € / pravítko pre presný priemer a dĺžku.</p>
           <div id="photo-preview-wrap" class="photo-preview-row hidden">
-            <img id="photo-preview-img" src="" alt="Náhľad položky" class="photo-preview-img" />
-            <p id="ai-result-note" class="ai-result-note"></p>
+            <img id="photo-preview-img" src="" alt="Náhľad položky" class="photo-preview-img photo-zoomable" title="Klikni pre zväčšenie fotky" />
+            <div class="photo-preview-meta">
+              <p id="ai-result-note" class="ai-result-note"></p>
+              <button id="btn-zoom-photo" type="button" class="link-btn">Zväčšiť fotku</button>
+            </div>
           </div>
           <div id="ai-catalog-match" class="ai-match-banner hidden"></div>
         </div>
@@ -474,9 +481,22 @@
     </div>
   </div>
 
+  <!-- MODAL: Photo Lightbox Preview -->
+  <div id="modal-photo-viewer" class="modal-backdrop photo-viewer-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="photo-viewer-title">
+    <div class="photo-viewer-dialog">
+      <div class="photo-viewer-header">
+        <span id="photo-viewer-title" class="photo-viewer-title">Náhľad fotky</span>
+        <button type="button" data-close-modal="modal-photo-viewer" class="icon-btn photo-viewer-close" aria-label="Zavrieť náhľad">✕</button>
+      </div>
+      <div class="photo-viewer-body">
+        <img id="photo-viewer-img" src="" alt="Zväčšená fotografia položky" class="photo-viewer-img" />
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <div id="print-sheet" class="print-only" aria-hidden="true"></div>
 
-  <script type="module" src="/src/main.js?v=1.6.2"></script>
+  <script type="module" src="/src/main.js?v=1.6.3"></script>
 </body>
 </html>
