@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.10.0';
+export const APP_VERSION = '1.10.1';
 
 export const CATEGORIES = [
   { id: 'all', label: 'Všetko' },
@@ -77,47 +77,47 @@ export const QTY_PRESETS = [10, 25, 50, 100, 200, 500];
 
 export const ITEM_TEMPLATES = {
   skrutka: [
-    { label: 'Metrická skrutka', name: 'Metrická skrutka', usage: 'metricke', threadGroup: 'metricke_dlzky', headType: 'Šesťhranná', driveType: 'Kľúč 10', material: 'Oceľ', finish: 'Zinok biely' },
-    { label: 'Do dreva PZ', name: 'Skrutka do dreva zápustná PZ', usage: 'drevo', threadGroup: 'drevo', headType: 'Zápustná', driveType: 'PZ2', material: 'Oceľ', finish: 'Zinok žltý' },
-    { label: 'Do dreva TX', name: 'Skrutka do dreva zápustná TX', usage: 'drevo', threadGroup: 'drevo', headType: 'Zápustná', driveType: 'TX20', material: 'Oceľ', finish: 'Zinok biely' },
-    { label: 'Terasová nerez', name: 'Skrutka terasová nerezová TX', usage: 'exterier', threadGroup: 'drevo', headType: 'Zápustná', driveType: 'TX25', material: 'Nerez A2', finish: 'Bez úpravy' },
-    { label: 'Imbus (valcová)', name: 'Skrutka valcová Imbus', usage: 'metricke', threadGroup: 'metricke_dlzky', headType: 'Valcová', driveType: 'Imbus 5', material: 'Nerez A2', finish: 'Bez úpravy' },
-    { label: 'Samorezná / TEX', name: 'Skrutka samorezná do plechu', usage: 'plech', threadGroup: 'plech', headType: 'Polguľatá', driveType: 'PH2', material: 'Oceľ', finish: 'Zinok biely' },
-    { label: 'Sadrokartón', name: 'Skrutka do sadrokartónu', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: 'Zápustná', driveType: 'PH1', material: 'Oceľ', finish: 'Fosfátovaná (sadrokartón)' },
-    { label: 'Do betónu / muriva', name: 'Skrutka do betónu / rámová', usage: 'murivo', threadGroup: 'murivo', headType: 'Zápustná', driveType: 'TX30', material: 'Oceľ', finish: 'Zinok biely' }
+    { label: 'Metrická skrutka', name: 'Metrická skrutka', photoQuery: 'šesťhranná skrutka DIN 933 zinok', usage: 'metricke', threadGroup: 'metricke_dlzky', headType: 'Šesťhranná', driveType: 'Kľúč 10', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Do dreva PZ', name: 'Skrutka do dreva zápustná PZ', photoQuery: 'vrut do dreva zápustný PZ žltý zinok', usage: 'drevo', threadGroup: 'drevo', headType: 'Zápustná', driveType: 'PZ2', material: 'Oceľ', finish: 'Zinok žltý' },
+    { label: 'Do dreva TX', name: 'Skrutka do dreva zápustná TX', photoQuery: 'vrut do dreva zápustný Torx TX', usage: 'drevo', threadGroup: 'drevo', headType: 'Zápustná', driveType: 'TX20', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Terasová nerez', name: 'Skrutka terasová nerezová TX', photoQuery: 'terasová skrutka nerez A2 Torx', usage: 'exterier', threadGroup: 'drevo', headType: 'Zápustná', driveType: 'TX25', material: 'Nerez A2', finish: 'Bez úpravy' },
+    { label: 'Imbus (valcová)', name: 'Skrutka valcová Imbus', photoQuery: 'skrutka valcová imbus DIN 912 nerez', usage: 'metricke', threadGroup: 'metricke_dlzky', headType: 'Valcová', driveType: 'Imbus 5', material: 'Nerez A2', finish: 'Bez úpravy' },
+    { label: 'Samorezná / TEX', name: 'Skrutka samorezná do plechu', photoQuery: 'samorezná skrutka do plechu TEX', usage: 'plech', threadGroup: 'plech', headType: 'Polguľatá', driveType: 'PH2', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Sadrokartón', name: 'Skrutka do sadrokartónu', photoQuery: 'skrutka do sadrokartónu čierna fosfátovaná', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: 'Zápustná', driveType: 'PH1', material: 'Oceľ', finish: 'Fosfátovaná (sadrokartón)' },
+    { label: 'Do betónu / muriva', name: 'Skrutka do betónu / rámová', photoQuery: 'skrutka do betónu rámová Torx', usage: 'murivo', threadGroup: 'murivo', headType: 'Zápustná', driveType: 'TX30', material: 'Oceľ', finish: 'Zinok biely' }
   ],
   matica: [
-    { label: 'Šesťhranná', name: 'Matica šesťhranná', usage: 'metricke', threadGroup: 'metricke', headType: 'Šesťhranná', driveType: 'Kľúč 10', material: 'Oceľ', finish: 'Zinok biely' },
-    { label: 'Samoisťovacia', name: 'Matica samoisťovacia s vložkou', usage: 'metricke', threadGroup: 'metricke', headType: 'Šesťhranná', driveType: 'Kľúč 10', material: 'Oceľ', finish: 'Zinok biely' },
-    { label: 'Krídlová', name: 'Matica krídlová', usage: 'metricke', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' },
-    { label: 'Slepá (klobúková)', name: 'Matica slepá (klobúková)', usage: 'exterier', threadGroup: 'metricke', headType: 'Šesťhranná', material: 'Nerez A2', finish: 'Bez úpravy' },
-    { label: 'Spojovacia / predĺž.', name: 'Matica spojovacia predĺžená', usage: 'metricke', threadGroup: 'metricke', headType: 'Šesťhranná', material: 'Oceľ', finish: 'Zinok biely' }
+    { label: 'Šesťhranná', name: 'Matica šesťhranná', photoQuery: 'matica šesťhranná DIN 934 zinok', usage: 'metricke', threadGroup: 'metricke', headType: 'Šesťhranná', driveType: 'Kľúč 10', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Samoisťovacia', name: 'Matica samoisťovacia s vložkou', photoQuery: 'samoisťovacia matica DIN 985', usage: 'metricke', threadGroup: 'metricke', headType: 'Šesťhranná', driveType: 'Kľúč 10', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Krídlová', name: 'Matica krídlová', photoQuery: 'krídlová matica DIN 315', usage: 'metricke', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Slepá (klobúková)', name: 'Matica slepá (klobúková)', photoQuery: 'klobúková matica DIN 1587 nerez', usage: 'exterier', threadGroup: 'metricke', headType: 'Šesťhranná', material: 'Nerez A2', finish: 'Bez úpravy' },
+    { label: 'Spojovacia / predĺž.', name: 'Matica spojovacia predĺžená', photoQuery: 'predĺžená spojovacia matica DIN 6334', usage: 'metricke', threadGroup: 'metricke', headType: 'Šesťhranná', material: 'Oceľ', finish: 'Zinok biely' }
   ],
   podlozka: [
-    { label: 'Plochá', name: 'Podložka plochá', usage: 'metricke', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' },
-    { label: 'Karosárska široká', name: 'Podložka karosárska široká', usage: 'drevo', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' },
-    { label: 'Pérová', name: 'Podložka pérová', usage: 'metricke', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' },
-    { label: 'Zúbkovaná', name: 'Podložka vejárová zúbkovaná', usage: 'metricke', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' }
+    { label: 'Plochá', name: 'Podložka plochá', photoQuery: 'plochá podložka DIN 125 zinok', usage: 'metricke', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Karosárska široká', name: 'Podložka karosárska široká', photoQuery: 'karosárska podložka široká DIN 9021', usage: 'drevo', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Pérová', name: 'Podložka pérová', photoQuery: 'pérová podložka DIN 127', usage: 'metricke', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Zúbkovaná', name: 'Podložka vejárová zúbkovaná', photoQuery: 'vejárová zúbkovaná podložka DIN 6798', usage: 'metricke', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' }
   ],
   hmozdinka: [
-    { label: 'S / SX (Rozperná)', name: 'Hmoždinka S/SX rozperná', plugCode: 'SX', usage: 'murivo', threadGroup: 'murivo', headType: 'Bez goliera (prievlačná)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Plné materiály (betón, plná tehla)' },
-    { label: 'UX (Univerzálna)', name: 'Hmoždinka UX univerzálna', plugCode: 'UX', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Uzlovacia do plných aj dutých materiálov' },
-    { label: 'L / K / R (S golierom)', name: 'Hmoždinka s golierom (L/K/R)', plugCode: 'L', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'S plochým nákružkom proti zapadnutiu do dutiny' },
-    { label: 'N (Natĺkacia)', name: 'Hmoždinka N natĺkacia', plugCode: 'N', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Zinok biely', notes: 'So zatĺkacím vrutom na rýchlu montáž líšt a profilov' },
-    { label: 'GK (Sadrokartón plast)', name: 'Hmoždinka GK do sadrokartónu', plugCode: 'GK', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: '', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Samovŕtacia plastová priamo do sadrokartónu' },
-    { label: 'GKM (Sadrokartón kov)', name: 'Hmoždinka GKM do sadrokartónu', plugCode: 'GKM', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: '', material: 'Kov (duté steny)', finish: 'Zinok biely', notes: 'Samovŕtacia kovová priamo do sadrokartónu' },
-    { label: 'HM (Molly dutinová)', name: 'Hmoždinka HM (Molly) dutinová', plugCode: 'HM', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: 'S golierom (L/K/R)', material: 'Kov (duté steny)', finish: 'Zinok biely', notes: 'Kovová dutinová do dosiek (roztiahnutie kliešťami / skrutkou)' },
-    { label: 'GB (Pórobetón)', name: 'Hmoždinka GB do pórobetónu', plugCode: 'GB', usage: 'murivo', threadGroup: 'murivo', headType: '', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Špirálové rebrá na kotvenie do pórobetónu (Ytong)' },
-    { label: 'FUR / SXR (Rámová)', name: 'Hmoždinka FUR/SXR rámová', plugCode: 'SXR', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Predĺžená na okenné rámy, zárubne a hranoly' },
-    { label: 'DuoPower (Fischer)', name: 'Hmoždinka Fischer DuoPower', plugCode: 'DuoPower', manufacturer: 'Fischer', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Dvojzložková červeno-sivá (Fischer) — do plných, dutých aj doskových materiálov' },
-    { label: 'Na sťahovaciu pásku', name: 'Hmoždinka na sťahovaciu pásku', usage: 'murivo', threadGroup: 'murivo', headType: 'Pre sťahovaciu pásku', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Montáž káblových / sťahovacích pások (napr. 8×36 čierna)' },
-    { label: 'Chemická kotva', name: 'Chemická kotva / sitko', usage: 'murivo', threadGroup: 'murivo', material: 'Oceľ' }
+    { label: 'S / SX (Rozperná)', name: 'Hmoždinka S/SX rozperná', photoQuery: 'hmoždinka SX rozperná Fischer', plugCode: 'SX', usage: 'murivo', threadGroup: 'murivo', headType: 'Bez goliera (prievlačná)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Plné materiály (betón, plná tehla)' },
+    { label: 'UX (Univerzálna)', name: 'Hmoždinka UX univerzálna', photoQuery: 'hmoždinka UX univerzálna Fischer', plugCode: 'UX', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Uzlovacia do plných aj dutých materiálov' },
+    { label: 'L / K / R (S golierom)', name: 'Hmoždinka s golierom (L/K/R)', photoQuery: 'nylonová hmoždinka s golierom', plugCode: 'L', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'S plochým nákružkom proti zapadnutiu do dutiny' },
+    { label: 'N (Natĺkacia)', name: 'Hmoždinka N natĺkacia', photoQuery: 'natĺkacia hmoždinka s vrutom', plugCode: 'N', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Zinok biely', notes: 'So zatĺkacím vrutom na rýchlu montáž líšt a profilov' },
+    { label: 'GK (Sadrokartón plast)', name: 'Hmoždinka GK do sadrokartónu', photoQuery: 'hmoždinka GK sadrokartón plastová', plugCode: 'GK', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: '', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Samovŕtacia plastová priamo do sadrokartónu' },
+    { label: 'GKM (Sadrokartón kov)', name: 'Hmoždinka GKM do sadrokartónu', photoQuery: 'hmoždinka GKM kovová sadrokartón', plugCode: 'GKM', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: '', material: 'Kov (duté steny)', finish: 'Zinok biely', notes: 'Samovŕtacia kovová priamo do sadrokartónu' },
+    { label: 'HM (Molly dutinová)', name: 'Hmoždinka HM (Molly) dutinová', photoQuery: 'kovová dutinová hmoždinka Molly HM', plugCode: 'HM', usage: 'sadrokarton', threadGroup: 'sadrokarton', headType: 'S golierom (L/K/R)', material: 'Kov (duté steny)', finish: 'Zinok biely', notes: 'Kovová dutinová do dosiek (roztiahnutie kliešťami / skrutkou)' },
+    { label: 'GB (Pórobetón)', name: 'Hmoždinka GB do pórobetónu', photoQuery: 'hmoždinka GB do pórobetónu ytong', plugCode: 'GB', usage: 'murivo', threadGroup: 'murivo', headType: '', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Špirálové rebrá na kotvenie do pórobetónu (Ytong)' },
+    { label: 'FUR / SXR (Rámová)', name: 'Hmoždinka FUR/SXR rámová', photoQuery: 'rámová hmoždinka SXR Fischer', plugCode: 'SXR', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Predĺžená na okenné rámy, zárubne a hranoly' },
+    { label: 'DuoPower (Fischer)', name: 'Hmoždinka Fischer DuoPower', photoQuery: 'Fischer DuoPower hmoždinka', plugCode: 'DuoPower', manufacturer: 'Fischer', usage: 'murivo', threadGroup: 'murivo', headType: 'S golierom (L/K/R)', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Dvojzložková červeno-sivá (Fischer) — do plných, dutých aj doskových materiálov' },
+    { label: 'Na sťahovaciu pásku', name: 'Hmoždinka na sťahovaciu pásku', photoQuery: 'hmoždinka na sťahovaciu pásku čierna', usage: 'murivo', threadGroup: 'murivo', headType: 'Pre sťahovaciu pásku', material: 'Plast / Nylon', finish: 'Bez úpravy', notes: 'Montáž káblových / sťahovacích pások (napr. 8×36 čierna)' },
+    { label: 'Chemická kotva', name: 'Chemická kotva / sitko', photoQuery: 'chemická kotva sitko kartuša', usage: 'murivo', threadGroup: 'murivo', material: 'Oceľ' }
   ],
   ine: [
-    { label: 'Závitová tyč', name: 'Závitová tyč', usage: 'metricke', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' },
-    { label: 'Kliniec', name: 'Kliniec stavebný', usage: 'drevo', threadGroup: 'drevo', material: 'Oceľ', finish: 'Bez úpravy' },
-    { label: 'Trhací nit', name: 'Trhací nit Al/oceľ', usage: 'plech', threadGroup: 'plech', material: 'Hliník', finish: 'Bez úpravy' },
-    { label: 'Spona / objímka', name: 'Spona hadicová / káblová', usage: 'exterier', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' }
+    { label: 'Závitová tyč', name: 'Závitová tyč', photoQuery: 'závitová tyč DIN 975 zinok', usage: 'metricke', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' },
+    { label: 'Kliniec', name: 'Kliniec stavebný', photoQuery: 'stavebný klinec oceľový', usage: 'drevo', threadGroup: 'drevo', material: 'Oceľ', finish: 'Bez úpravy' },
+    { label: 'Trhací nit', name: 'Trhací nit Al/oceľ', photoQuery: 'trhací nit hliníkový', usage: 'plech', threadGroup: 'plech', material: 'Hliník', finish: 'Bez úpravy' },
+    { label: 'Spona / objímka', name: 'Spona hadicová / káblová', photoQuery: 'hadicová spona nerez objímka', usage: 'exterier', threadGroup: 'metricke', material: 'Oceľ', finish: 'Zinok biely' }
   ]
 };
 

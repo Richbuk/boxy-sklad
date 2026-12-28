@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.10.0';
+} from './firebase.js?v=1.10.1';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.10.0';
+} from './csvImport.js?v=1.10.1';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -61,7 +61,7 @@ import {
   THREAD_PRESETS,
   USAGE_OPTIONS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.10.0';
+} from './schema.js?v=1.10.1';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -100,6 +100,7 @@ const state = {
   activeThreadGroup: 'metricke_dlzky',
   nameAutoMode: true,
   currentPhoto: '',
+  currentPhotoFromTemplate: false,
   currentAiImage: null,
   receiptItems: [],
   csvImportPlan: null,
@@ -112,6 +113,8 @@ let unsubItems = null;
 let toastTimer = null;
 let aiAbortController = null;
 let aiElapsedTimer = null;
+let templatePhotoReqId = 0;
+const templatePhotoCache = new Map();
 let boxByIdMap = new Map();
 let itemIndexMap = new Map();
 
@@ -1290,7 +1293,9 @@ function prepareItemModalForm(item = null) {
     setNameAutoMode(!item.name || item.name.trim() === autoName);
   }
 
+  templatePhotoReqId += 1;
   state.currentPhoto = item?.photo || '';
+  state.currentPhotoFromTemplate = false;
   state.currentAiImage = item?.photo
     ? {
         base64: item.photo.includes(',') ? item.photo.split(',')[1] : item.photo,
@@ -1460,7 +1465,9 @@ async function selectWebImage(candidate, cardEl) {
 
   try {
     const compressed = await compressImageDataUrl(fetched.dataUrl, 720, 0.78);
+    templatePhotoReqId += 1;
     state.currentPhoto = compressed.dataUrl;
+    state.currentPhotoFromTemplate = false;
     state.currentAiImage = {
       base64: compressed.dataUrl.split(',')[1] || '',
       mimeType: compressed.mimeType
@@ -1558,6 +1565,87 @@ async function openWebImagePicker() {
   } else {
     const statusEl = document.getElementById('web-image-status');
     if (statusEl) statusEl.textContent = 'Najprv vyplň názov položky alebo ho zadaj vyššie.';
+  }
+}
+
+async function assignTemplatePhoto(tpl) {
+  if (!tpl) return;
+  if (state.currentPhoto && !state.currentPhotoFromTemplate) return;
+  if (!state.user) return;
+
+  const query = String(tpl.photoQuery || `${tpl.manufacturer || ''} ${tpl.name || tpl.label || ''}`).replace(/\s+/g, ' ').trim();
+  if (query.length < 2) return;
+
+  const reqId = ++templatePhotoReqId;
+  const cached = templatePhotoCache.get(query);
+  if (cached) {
+    state.currentPhoto = cached.dataUrl;
+    state.currentPhotoFromTemplate = true;
+    state.currentAiImage = {
+      base64: cached.dataUrl.split(',')[1] || '',
+      mimeType: cached.mimeType
+    };
+    updatePhotoPreview(cached.dataUrl, `Foto zo šablóny „${tpl.label}“ (klikni Nájsť obrázok na webe pre výber iného).`);
+    return;
+  }
+
+  try {
+    setAiBadge('Hľadám foto šablóny…', 'busy');
+    const idToken = await state.user.getIdToken();
+    const resp = await fetch(`/api/image-search?q=${encodeURIComponent(query)}`, {
+      headers: { Authorization: `Bearer ${idToken}` }
+    });
+    if (reqId !== templatePhotoReqId) return;
+    const data = await resp.json().catch(() => ({}));
+    const candidates = Array.isArray(data?.results) ? data.results.slice(0, 3) : [];
+    if (!resp.ok || candidates.length === 0) {
+      setAiBadge('', '');
+      return;
+    }
+
+    for (const candidate of candidates) {
+      if (reqId !== templatePhotoReqId) return;
+      const urlsToTry = [candidate.imageUrl];
+      if (candidate.thumbUrl && candidate.thumbUrl !== candidate.imageUrl) {
+        urlsToTry.push(candidate.thumbUrl);
+      }
+      for (const url of urlsToTry) {
+        if (reqId !== templatePhotoReqId) return;
+        try {
+          const imgResp = await fetch('/api/fetch-image', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`
+            },
+            body: JSON.stringify({ url })
+          });
+          if (!imgResp.ok) continue;
+          const imgData = await imgResp.json().catch(() => ({}));
+          if (!imgData?.dataUrl) continue;
+          const compressed = await compressImageDataUrl(imgData.dataUrl, 720, 0.78);
+          if (reqId !== templatePhotoReqId) return;
+          templatePhotoCache.set(query, compressed);
+          state.currentPhoto = compressed.dataUrl;
+          state.currentPhotoFromTemplate = true;
+          state.currentAiImage = {
+            base64: compressed.dataUrl.split(',')[1] || '',
+            mimeType: compressed.mimeType
+          };
+          setAiBadge('Foto zo šablóny', 'ok');
+          updatePhotoPreview(
+            compressed.dataUrl,
+            `Foto zo šablóny „${tpl.label}“ (klikni Nájsť obrázok na webe pre výber iného).`
+          );
+          return;
+        } catch {
+          // try next candidate
+        }
+      }
+    }
+    if (reqId === templatePhotoReqId) setAiBadge('', '');
+  } catch {
+    if (reqId === templatePhotoReqId) setAiBadge('', '');
   }
 }
 
@@ -1763,7 +1851,9 @@ async function handlePhotoAndIdentify(file) {
 
   try {
     const { ai, thumb } = await preparePhotoForAi(file, { aiMaxSide: 1440, includeThumb: true });
+    templatePhotoReqId += 1;
     state.currentPhoto = thumb.dataUrl;
+    state.currentPhotoFromTemplate = false;
     state.currentAiImage = ai;
     updatePhotoPreview(thumb.dataUrl, 'Odosielam ostrý náhľad na AI rozpoznávanie…');
   } catch (err) {
@@ -1792,7 +1882,9 @@ async function handlePhotoOnly(file) {
 
   try {
     const { ai, thumb } = await preparePhotoForAi(file, { aiMaxSide: 1440, includeThumb: true });
+    templatePhotoReqId += 1;
     state.currentPhoto = thumb.dataUrl;
+    state.currentPhotoFromTemplate = false;
     state.currentAiImage = ai;
     setAiBadge('Fotka priložená', 'ok');
     updatePhotoPreview(thumb.dataUrl, 'Fotografia priložená bez AI rozpoznania (môžeš kliknúť Rozpoznať znova).');
@@ -2462,6 +2554,9 @@ function renderTemplatePresets(category) {
       syncQuickChipActive('finish-quick-chips', 'field-finish');
       dismissMobileKeyboard();
       showToast(`Šablóna „${tpl.label}“ aplikovaná.`);
+      if (!state.currentPhoto || state.currentPhotoFromTemplate) {
+        void assignTemplatePhoto(tpl);
+      }
     });
   });
 }
@@ -3058,7 +3153,9 @@ function bindEvents() {
   });
   document.getElementById('btn-clear-photo').addEventListener('click', () => {
     cancelActiveAiRequest();
+    templatePhotoReqId += 1;
     state.currentPhoto = '';
+    state.currentPhotoFromTemplate = false;
     state.currentAiImage = null;
     setAiBadge('', '');
     clearAiCatalogMatch();
