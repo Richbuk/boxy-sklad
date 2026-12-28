@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.8.0';
+} from './firebase.js?v=1.9.0';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.8.0';
+} from './csvImport.js?v=1.9.0';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -39,6 +39,7 @@ import {
   getCategoryLabel,
   getDriveOptionsForDiameter,
   getItemUsages,
+  getManufacturerBrand,
   getUsageLabel,
   HEAD_SUGGESTIONS,
   ITEM_CATEGORIES,
@@ -52,13 +53,15 @@ import {
   parseThreadSpec,
   preparePhotoForAi,
   QTY_PRESETS,
+  renderManufacturerBadge,
+  renderManufacturerSvg,
   stripDiacritics,
   suggestDriveForDiameter,
   THREAD_PRESET_GROUPS,
   THREAD_PRESETS,
   USAGE_OPTIONS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.8.0';
+} from './schema.js?v=1.9.0';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -704,7 +707,7 @@ function renderItemCard(item) {
         ${item.driveType ? `<span class="chip mono">${escapeHtml(item.driveType)}</span>` : ''}
         ${item.material ? `<span class="chip">${escapeHtml(item.material)}</span>` : ''}
         ${item.finish ? `<span class="chip">${escapeHtml(item.finish)}</span>` : ''}
-        <span class="chip">${escapeHtml(normalizeManufacturer(item.manufacturer))}</span>
+        ${renderManufacturerBadge(item.manufacturer)}
         ${isLow ? `<span class="chip chip-warn">Dochádza</span>` : ''}
       </div>
       <div class="card-footer" data-stop-prop="1">
@@ -831,7 +834,7 @@ function renderContent() {
                     <td><span class="box-badge mono" style="background:${escapeHtml(boxColor)}">${escapeHtml(boxLabel)}</span></td>
                     <td>
                       <strong>${escapeHtml(item.name)}</strong>
-                      <div class="subtitle">${escapeHtml(getCategoryLabel(item.category))} · ${escapeHtml(normalizeManufacturer(item.manufacturer))}${box?.zone ? ` · ${escapeHtml(box.zone)}` : ''}</div>
+                      <div class="subtitle">${escapeHtml(getCategoryLabel(item.category))} · ${renderManufacturerBadge(item.manufacturer, { compact: true })}${box?.zone ? ` · ${escapeHtml(box.zone)}` : ''}</div>
                     </td>
                     <td class="mono">${escapeHtml(formatSpec(item))}</td>
                     <td>${escapeHtml([item.headType, item.driveType].filter(Boolean).join(' · ') || '—')}</td>
@@ -1066,6 +1069,58 @@ function clearAiManufacturerHint() {
   el.className = 'ai-mfg-hint hidden';
 }
 
+function syncManufacturerPreview({ showHint = false } = {}) {
+  const mfgInput = document.getElementById('field-manufacturer');
+  const preview = document.getElementById('mfg-live-preview');
+  const hintEl = document.getElementById('ai-manufacturer-hint');
+  const chipsContainer = document.getElementById('manufacturer-quick-chips');
+  const current = normalizeManufacturer(mfgInput?.value);
+  const brand = getManufacturerBrand(current);
+
+  if (preview) {
+    preview.innerHTML = renderManufacturerSvg(current, 22);
+    preview.title = brand.hint ? `${brand.label}: ${brand.hint}` : brand.label;
+  }
+
+  if (chipsContainer) {
+    const curNorm = stripDiacritics(current);
+    chipsContainer.querySelectorAll('[data-mfg-chip]').forEach((btn) => {
+      const active = stripDiacritics(btn.dataset.mfgChip) === curNorm;
+      btn.classList.toggle('active', active);
+    });
+  }
+
+  if (showHint && hintEl) {
+    if (brand.isKnown && brand.hint) {
+      hintEl.className = 'ai-mfg-hint ai-mfg-hint-info';
+      hintEl.innerHTML = `<span class="mfg-badge">${renderManufacturerSvg(brand.label, 14)}<span><strong>${escapeHtml(brand.label)}</strong> · ${escapeHtml(brand.hint)}</span></span>`;
+    } else if (current === DEFAULT_MANUFACTURER) {
+      clearAiManufacturerHint();
+    }
+  }
+}
+
+function renderManufacturerQuickChips() {
+  const container = document.getElementById('manufacturer-quick-chips');
+  const input = document.getElementById('field-manufacturer');
+  if (!container || !input) return;
+
+  container.innerHTML = MANUFACTURER_SUGGESTIONS.map((name) => {
+    const brand = getManufacturerBrand(name);
+    const titleAttr = brand.hint ? ` title="${escapeHtml(`${brand.label}: ${brand.hint}`)}"` : '';
+    return `<button type="button" class="mfg-chip" data-mfg-chip="${escapeHtml(name)}" style="--mfg-bg:${brand.bg}"${titleAttr}>${renderManufacturerSvg(name, 14)}<span>${escapeHtml(name)}</span></button>`;
+  }).join('');
+
+  container.querySelectorAll('[data-mfg-chip]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      input.value = btn.dataset.mfgChip;
+      syncManufacturerPreview({ showHint: true });
+    });
+  });
+
+  syncManufacturerPreview();
+}
+
 function renderAiManufacturerHint(data) {
   const el = document.getElementById('ai-manufacturer-hint');
   const mfgInput = document.getElementById('field-manufacturer');
@@ -1077,27 +1132,30 @@ function renderAiManufacturerHint(data) {
 
   if (!detected || detected === DEFAULT_MANUFACTURER) {
     clearAiManufacturerHint();
+    syncManufacturerPreview();
     return;
   }
 
   if (conf === 'high') {
     mfgInput.value = detected;
+    syncManufacturerPreview();
     el.className = 'ai-mfg-hint ai-mfg-hint-ok';
-    el.innerHTML = `<span>AI rozpoznalo výrobcu: <strong>${escapeHtml(detected)}</strong>${reason ? ` · ${escapeHtml(reason)}` : ''}</span>`;
+    el.innerHTML = `<span class="mfg-badge">${renderManufacturerSvg(detected, 14)}<span>AI rozpoznalo výrobcu: <strong>${escapeHtml(detected)}</strong>${reason ? ` · ${escapeHtml(reason)}` : ''}</span></span>`;
     return;
   }
 
   el.className = 'ai-mfg-hint ai-mfg-hint-guess';
   el.innerHTML = `
-    <span>Možný výrobca: <strong>${escapeHtml(detected)}</strong>${reason ? ` (${escapeHtml(reason)})` : ''}</span>
+    <span class="mfg-badge">${renderManufacturerSvg(detected, 14)}<span>Možný výrobca: <strong>${escapeHtml(detected)}</strong>${reason ? ` (${escapeHtml(reason)})` : ''}</span></span>
     <button type="button" class="ai-mfg-apply" data-apply-mfg="${escapeHtml(detected)}">Použiť „${escapeHtml(detected)}“</button>
   `;
   const btn = el.querySelector('[data-apply-mfg]');
   if (btn) {
     btn.addEventListener('click', () => {
       mfgInput.value = btn.dataset.applyMfg;
+      syncManufacturerPreview();
       el.className = 'ai-mfg-hint ai-mfg-hint-ok';
-      el.innerHTML = `<span>Nastavený výrobca: <strong>${escapeHtml(detected)}</strong></span>`;
+      el.innerHTML = `<span class="mfg-badge">${renderManufacturerSvg(detected, 14)}<span>Nastavený výrobca: <strong>${escapeHtml(detected)}</strong></span></span>`;
     });
   }
 }
@@ -1211,6 +1269,7 @@ function prepareItemModalForm(item = null) {
   document.getElementById('field-material').value = item?.material || '';
   document.getElementById('field-finish').value = item?.finish || '';
   document.getElementById('field-manufacturer').value = normalizeManufacturer(item?.manufacturer);
+  syncManufacturerPreview();
   document.getElementById('field-qty').value = item?.qty ?? 0;
   document.getElementById('field-min-qty').value = item?.minQty ?? 10;
   document.getElementById('field-notes').value = item?.notes || '';
@@ -2147,7 +2206,10 @@ function renderTemplatePresets(category) {
       if (tpl.driveType !== undefined) document.getElementById('field-drive').value = tpl.driveType;
       if (tpl.material !== undefined) document.getElementById('field-material').value = tpl.material;
       if (tpl.finish !== undefined) document.getElementById('field-finish').value = tpl.finish;
-      if (tpl.manufacturer !== undefined) document.getElementById('field-manufacturer').value = tpl.manufacturer;
+      if (tpl.manufacturer !== undefined) {
+        document.getElementById('field-manufacturer').value = tpl.manufacturer;
+        syncManufacturerPreview({ showHint: true });
+      }
       if (tpl.plugCode) {
         const threadEl = document.getElementById('field-thread');
         if (threadEl) {
@@ -2253,7 +2315,10 @@ function populateDatalists() {
     (v) => v.replace(' (sadrokartón)', ''),
     () => syncAutoItemName()
   );
-  fillQuickChips('manufacturer-quick-chips', 'field-manufacturer', ['No name', 'Bauhaus', 'Fischer', 'Mungo', 'Würth', 'Spax', 'Hilti']);
+  renderManufacturerQuickChips();
+  document.getElementById('field-manufacturer')?.addEventListener('input', () => {
+    syncManufacturerPreview({ showHint: true });
+  });
   fillQuickChips('qty-quick-chips', 'field-qty', QTY_PRESETS);
 
   document.getElementById('field-category').addEventListener('change', (e) => {

@@ -1076,6 +1076,93 @@ table.inv-table tbody tr:hover { background: var(--bg); }
 .ai-mfg-apply:hover {
   background: rgba(245, 158, 11, 0.2);
 }
+.ai-mfg-hint-info {
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.28);
+  color: var(--text);
+}
+
+.mfg-logo-svg {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+.mfg-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: middle;
+  line-height: 1.1;
+}
+.mfg-badge-known {
+  border-color: color-mix(in srgb, var(--mfg-bg) 38%, var(--border));
+  background: color-mix(in srgb, var(--mfg-bg) 8%, var(--surface));
+}
+.mfg-badge-compact {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px 1px 3px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--mfg-bg) 10%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--mfg-bg) 28%, var(--border));
+  color: var(--text);
+  vertical-align: middle;
+}
+.mfg-badge-label {
+  white-space: nowrap;
+}
+
+.mfg-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mfg-input-row .input {
+  flex: 1;
+  min-width: 0;
+}
+.mfg-live-preview {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.mfg-chips-row {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  gap: 5px;
+}
+.mfg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px 3px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+.mfg-chip:hover {
+  border-color: var(--mfg-bg, var(--primary));
+  background: color-mix(in srgb, var(--mfg-bg, var(--primary)) 8%, var(--surface));
+}
+.mfg-chip.active {
+  border-color: var(--mfg-bg, var(--primary));
+  background: color-mix(in srgb, var(--mfg-bg, var(--primary)) 14%, var(--surface));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--mfg-bg, var(--primary)) 35%, transparent);
+}
 
 @media print {
   @page { size: A4 landscape; margin: 6mm 7mm; }

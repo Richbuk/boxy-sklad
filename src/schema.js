@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.8.0';
+export const APP_VERSION = '1.9.0';
 
 export const CATEGORIES = [
   { id: 'all', label: 'Všetko' },
@@ -152,6 +152,172 @@ export const MANUFACTURER_SUGGESTIONS = [
 export function normalizeManufacturer(value) {
   const clean = String(value ?? '').trim();
   return clean || DEFAULT_MANUFACTURER;
+}
+
+export const MANUFACTURER_BRANDS = {
+  'no name': {
+    label: 'No name',
+    bg: '#e2e8f0',
+    fg: '#475569',
+    accent: '#94a3b8',
+    mark: '—',
+    hint: 'bez značky alebo neoznačený výrobca',
+    isKnown: false
+  },
+  fischer: {
+    label: 'Fischer',
+    bg: '#dc2626',
+    fg: '#ffffff',
+    accent: '#64748b',
+    mark: 'f',
+    split: true,
+    hint: 'červená alebo sivo-červená (DuoPower, SX, UX, logo ryby / „f“)',
+    isKnown: true
+  },
+  mungo: {
+    label: 'Mungo',
+    bg: '#1d4ed8',
+    fg: '#ffffff',
+    accent: '#f59e0b',
+    mark: 'm',
+    split: true,
+    hint: 'modrá alebo modro-oranžová (MB, ML, MQ, reliéf „m“)',
+    isKnown: true
+  },
+  wurth: {
+    label: 'Würth',
+    bg: '#cc0000',
+    fg: '#ffffff',
+    accent: '#1f2937',
+    mark: 'W',
+    hint: 'červené balenie, „AW“ na hlave alebo logo Würth',
+    isKnown: true
+  },
+  spax: {
+    label: 'Spax',
+    bg: '#15803d',
+    fg: '#ffffff',
+    accent: '#111827',
+    mark: 'S',
+    hint: 'zelený akcent, drážka T-STAR plus, písmeno „S“ na hlave',
+    isKnown: true
+  },
+  hilti: {
+    label: 'Hilti',
+    bg: '#d91f26',
+    fg: '#ffffff',
+    accent: '#111827',
+    mark: 'H',
+    hint: 'sýto červený plast alebo kazeta, nápis „HILTI“',
+    isKnown: true
+  },
+  rawlplug: {
+    label: 'Rawlplug',
+    bg: '#1e3a8a',
+    fg: '#ffffff',
+    accent: '#60a5fa',
+    mark: 'R',
+    hint: 'tmavomodré balenie, logo / značka „R“',
+    isKnown: true
+  },
+  tox: {
+    label: 'Tox',
+    bg: '#b91c1c',
+    fg: '#ffffff',
+    accent: '#fecaca',
+    mark: 'T',
+    hint: 'červená hmoždinka (Tri, Barracuda, Allzweckdübel)',
+    isKnown: true
+  },
+  klimas: {
+    label: 'Klimas',
+    bg: '#047857',
+    fg: '#ffffff',
+    accent: '#dc2626',
+    mark: 'K',
+    hint: 'zelené/červené balenie, značka „WK“ na hlave skrutky',
+    isKnown: true
+  },
+  bauhaus: {
+    label: 'Bauhaus',
+    bg: '#ea580c',
+    fg: '#ffffff',
+    accent: '#dc2626',
+    mark: 'B',
+    hint: 'červeno-oranžový obal (Wisent, Stabilit)',
+    isKnown: true
+  },
+  hornbach: {
+    label: 'Hornbach',
+    bg: '#f97316',
+    fg: '#111827',
+    accent: '#111827',
+    mark: 'H',
+    hint: 'oranžový obal Hornbach (Dresselhaus)',
+    isKnown: true
+  },
+  obi: {
+    label: 'OBI',
+    bg: '#ea580c',
+    fg: '#ffffff',
+    accent: '#1e293b',
+    mark: 'O',
+    hint: 'oranžový obal OBI (LUX-TOOLS)',
+    isKnown: true
+  },
+  kutil: {
+    label: 'Kutil',
+    bg: '#0f766e',
+    fg: '#ffffff',
+    accent: '#99f6e4',
+    mark: 'K',
+    hint: 'predajné balenie Kutil',
+    isKnown: true
+  }
+};
+
+export function getManufacturerBrand(value) {
+  const name = normalizeManufacturer(value);
+  const key = stripDiacritics(name).trim();
+  const exact = MANUFACTURER_BRANDS[key];
+  if (exact) return { ...exact, name };
+  const partial = Object.entries(MANUFACTURER_BRANDS).find(
+    ([k, meta]) => meta.isKnown && (key.includes(k) || k.includes(key)) && key.length >= 3
+  );
+  if (partial) return { ...partial[1], name };
+  const initial = name.charAt(0).toUpperCase() || '?';
+  return {
+    label: name,
+    name,
+    bg: '#334155',
+    fg: '#f8fafc',
+    accent: '#94a3b8',
+    mark: initial,
+    hint: '',
+    isKnown: name.toLowerCase() !== 'no name'
+  };
+}
+
+export function renderManufacturerSvg(value, size = 14) {
+  const brand = getManufacturerBrand(value);
+  const s = Number(size) || 14;
+  if (!brand.isKnown) {
+    return `<svg class="mfg-logo-svg" width="${s}" height="${s}" viewBox="0 0 18 18" aria-hidden="true"><rect width="18" height="18" rx="4" fill="${brand.bg}" stroke="${brand.accent}" stroke-width="1"/><line x1="5" y1="9" x2="13" y2="9" stroke="${brand.fg}" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+  }
+  const accentLayer = brand.split
+    ? `<path d="M11 0H14C16.209 0 18 1.791 18 4V14C18 16.209 16.209 18 14 18H11V0Z" fill="${brand.accent}" opacity="0.92"/>`
+    : `<path d="M0 14H18C18 16.209 16.209 18 14 18H4C1.791 18 0 16.209 0 14Z" fill="${brand.accent}" opacity="0.38"/>`;
+  return `<svg class="mfg-logo-svg" width="${s}" height="${s}" viewBox="0 0 18 18" aria-hidden="true"><rect width="18" height="18" rx="4" fill="${brand.bg}"/>${accentLayer}<text x="9" y="12.5" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="800" fill="${brand.fg}">${escapeHtml(brand.mark)}</text></svg>`;
+}
+
+export function renderManufacturerBadge(value, { compact = false } = {}) {
+  const brand = getManufacturerBrand(value);
+  const name = normalizeManufacturer(value);
+  const cls = compact
+    ? 'mfg-badge mfg-badge-compact'
+    : `chip mfg-badge${brand.isKnown ? ' mfg-badge-known' : ''}`;
+  const titleAttr = brand.hint ? ` title="${escapeHtml(`${brand.label}: ${brand.hint}`)}"` : '';
+  return `<span class="${cls}" style="--mfg-bg:${brand.bg};--mfg-accent:${brand.accent}"${titleAttr}>${renderManufacturerSvg(name, compact ? 12 : 14)}<span class="mfg-badge-label">${escapeHtml(name)}</span></span>`;
 }
 
 export const FINISH_SUGGESTIONS = [
