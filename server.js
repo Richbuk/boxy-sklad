@@ -660,6 +660,228 @@ async function handleScanReceipt(req, res) {
   }
 }
 
+function isSafePublicHttpUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || ''));
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
+    return null;
+  }
+  // Reject IPv6 literals and private/loopback/link-local IPv4 addresses
+  if (host.includes(':') || host.startsWith('[')) return null;
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    ) {
+      return null;
+    }
+  }
+  return parsed;
+}
+
+function decodeHtmlEntities(str) {
+  return String(str || '')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&apos;', "'")
+    .replaceAll('&amp;', '&')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>');
+}
+
+async function searchBingImages(query, limit = 8) {
+  const url = `https://www.bing.com/images/search?q=${encodeURIComponent(query)}&form=HDRSC2&first=1&safeSearch=Strict`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5500);
+  try {
+    const resp = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Accept-Language': 'sk-SK,sk;q=0.9,cs;q=0.8,en;q=0.7'
+      }
+    });
+    if (!resp.ok) return [];
+    const html = await resp.text();
+    const results = [];
+    const seen = new Set();
+    const metaRegex = /class="iusc"[^>]*\sm="([^"]+)"/g;
+    let m;
+    while ((m = metaRegex.exec(html)) !== null && results.length < limit) {
+      try {
+        const meta = JSON.parse(decodeHtmlEntities(m[1]));
+        const imageUrl = String(meta?.murl || '').trim();
+        const thumbUrl = String(meta?.turl || imageUrl).trim();
+        if (!imageUrl || seen.has(imageUrl)) continue;
+        if (!isSafePublicHttpUrl(imageUrl) || !isSafePublicHttpUrl(thumbUrl)) continue;
+        if (/\.svg(\?|$)/i.test(imageUrl)) continue;
+        seen.add(imageUrl);
+        results.push({
+          title: String(meta?.t || query).replace(/\s+/g, ' ').trim().slice(0, 100),
+          imageUrl,
+          thumbUrl,
+          source: 'bing'
+        });
+      } catch {
+        // skip malformed entry
+      }
+    }
+    return results;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function searchWikimediaImages(query, limit = 8) {
+  const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(query)}&gsrlimit=${limit}&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=640&format=json`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5500);
+  try {
+    const resp = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': `BoxySklad/${APP_VERSION} (https://skrutky-boxy.cloud.run)`
+      }
+    });
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    const pages = Object.values(data?.query?.pages || {});
+    const results = [];
+    for (const page of pages) {
+      const info = page?.imageinfo?.[0];
+      if (!info) continue;
+      if (!/^image\/(jpeg|jpg|png|webp)$/i.test(String(info.mime || ''))) continue;
+      const imageUrl = String(info.thumburl || info.url || '').trim();
+      if (!isSafePublicHttpUrl(imageUrl)) continue;
+      results.push({
+        title: String(page.title || query).replace(/^File:/i, '').replace(/\.[^.]+$/, '').slice(0, 100),
+        imageUrl,
+        thumbUrl: imageUrl,
+        source: 'wikimedia'
+      });
+      if (results.length >= limit) break;
+    }
+    return results;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handleImageSearch(req, res, reqUrl) {
+  const uid = await verifyFirebaseIdToken(req.headers.authorization);
+  if (!uid) {
+    sendJson(res, 401, { error: 'Pre vyhľadávanie obrázkov sa najprv prihlás.' });
+    return;
+  }
+  if (!checkRateLimit(uid)) {
+    sendJson(res, 429, { error: 'Príliš veľa požiadaviek. Skús o minútu.' });
+    return;
+  }
+  const query = String(reqUrl.searchParams.get('q') || '').trim().slice(0, 120);
+  if (query.length < 2) {
+    sendJson(res, 400, { error: 'Zadaj aspoň 2 znaky názvu položky.' });
+    return;
+  }
+  let results = [];
+  let source = 'bing';
+  try {
+    results = await searchBingImages(query, 8);
+  } catch {
+    results = [];
+  }
+  if (results.length === 0) {
+    source = 'wikimedia';
+    try {
+      results = await searchWikimediaImages(query, 8);
+    } catch {
+      results = [];
+    }
+  }
+  sendJson(res, 200, { query, source, results });
+}
+
+async function handleFetchImage(req, res) {
+  const uid = await verifyFirebaseIdToken(req.headers.authorization);
+  if (!uid) {
+    sendJson(res, 401, { error: 'Pre stiahnutie obrázka sa najprv prihlás.' });
+    return;
+  }
+  if (!checkRateLimit(uid)) {
+    sendJson(res, 429, { error: 'Príliš veľa požiadaviek. Skús o minútu.' });
+    return;
+  }
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    sendJson(res, 400, { error: 'Neplatná požiadavka.' });
+    return;
+  }
+  const targetUrl = isSafePublicHttpUrl(body?.url);
+  if (!targetUrl) {
+    sendJson(res, 400, { error: 'Neplatná alebo nepovolená adresa obrázka.' });
+    return;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6500);
+  try {
+    const resp = await fetch(targetUrl.toString(), {
+      signal: controller.signal,
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8'
+      }
+    });
+    if (!resp.ok) {
+      sendJson(res, 502, { error: `Obrázok sa nepodarilo stiahnuť (HTTP ${resp.status}).` });
+      return;
+    }
+    if (resp.url && !isSafePublicHttpUrl(resp.url)) {
+      sendJson(res, 400, { error: 'Presmerovanie obrázka nie je povolené.' });
+      return;
+    }
+    const rawType = String(resp.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!rawType.startsWith('image/') || rawType.includes('svg')) {
+      sendJson(res, 415, { error: 'Odkaz nevracia podporovaný formát obrázka.' });
+      return;
+    }
+    const lenHeader = Number(resp.headers.get('content-length') || 0);
+    if (lenHeader > 3 * 1024 * 1024) {
+      sendJson(res, 413, { error: 'Obrázok je príliš veľký (max 3 MB).' });
+      return;
+    }
+    const buf = Buffer.from(await resp.arrayBuffer());
+    if (buf.length === 0 || buf.length > 3 * 1024 * 1024) {
+      sendJson(res, 413, { error: 'Obrázok je prázdny alebo príliš veľký.' });
+      return;
+    }
+    sendJson(res, 200, {
+      mimeType: rawType,
+      dataUrl: `data:${rawType};base64,${buf.toString('base64')}`
+    });
+  } catch (err) {
+    sendJson(res, 502, {
+      error: err?.name === 'AbortError' ? 'Vypršal čas pri sťahovaní obrázka.' : 'Nepodarilo sa stiahnuť obrázok.'
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function setCommonHeaders(res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -683,6 +905,16 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === '/api/scan-receipt' && req.method === 'POST') {
     await handleScanReceipt(req, res);
+    return;
+  }
+
+  if (pathname === '/api/image-search' && req.method === 'GET') {
+    await handleImageSearch(req, res, reqUrl);
+    return;
+  }
+
+  if (pathname === '/api/fetch-image' && req.method === 'POST') {
+    await handleFetchImage(req, res);
     return;
   }
 

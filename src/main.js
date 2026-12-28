@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.9.2';
+} from './firebase.js?v=1.10.0';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.9.2';
+} from './csvImport.js?v=1.10.0';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -61,7 +61,7 @@ import {
   THREAD_PRESETS,
   USAGE_OPTIONS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.9.2';
+} from './schema.js?v=1.10.0';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -1301,6 +1301,7 @@ function prepareItemModalForm(item = null) {
   setAiBadge('', '');
   clearAiCatalogMatch();
   clearAiManufacturerHint();
+  closeWebImagePicker();
   document.getElementById('btn-delete-item').classList.toggle('hidden', !item);
   document.getElementById('btn-duplicate-item').classList.toggle('hidden', !item);
   renderTemplatePresets(cat);
@@ -1345,6 +1346,218 @@ function updatePhotoPreview(dataUrl, note) {
     wrap.classList.add('hidden');
     clearBtn.classList.add('hidden');
     retryBtn.classList.add('hidden');
+  }
+}
+
+function buildWebImageQuery() {
+  const name = document.getElementById('field-name')?.value.trim() || '';
+  const mfg = normalizeManufacturer(document.getElementById('field-manufacturer')?.value);
+  const thread = document.getElementById('field-thread')?.value.trim() || '';
+  const parts = [];
+  if (mfg && mfg !== DEFAULT_MANUFACTURER && !stripDiacritics(name).includes(stripDiacritics(mfg))) {
+    parts.push(mfg);
+  }
+  if (name) {
+    parts.push(name);
+  }
+  if (thread && !stripDiacritics(name).includes(stripDiacritics(thread))) {
+    parts.push(thread);
+  }
+  return parts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
+function closeWebImagePicker() {
+  const picker = document.getElementById('web-image-picker');
+  const results = document.getElementById('web-image-results');
+  const status = document.getElementById('web-image-status');
+  if (picker) picker.classList.add('hidden');
+  if (results) results.innerHTML = '';
+  if (status) status.textContent = '';
+}
+
+function updateWebImageGoogleLink(query) {
+  const link = document.getElementById('web-image-google-link');
+  if (!link) return;
+  link.href = query
+    ? `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(query)}`
+    : 'https://www.google.com/search?tbm=isch';
+}
+
+function compressImageDataUrl(dataUrl, maxSide = 720, quality = 0.78) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      if (!w || !h) {
+        reject(new Error('Neplatný obrázok.'));
+        return;
+      }
+      const scale = Math.min(1, maxSide / Math.max(w, h));
+      const tw = Math.max(1, Math.round(w * scale));
+      const th = Math.max(1, Math.round(h * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = tw;
+      canvas.height = th;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, tw, th);
+      ctx.drawImage(img, 0, 0, tw, th);
+      const webp = canvas.toDataURL('image/webp', quality);
+      if (webp.startsWith('data:image/webp')) {
+        resolve({ dataUrl: webp, mimeType: 'image/webp' });
+      } else {
+        resolve({ dataUrl: canvas.toDataURL('image/jpeg', quality), mimeType: 'image/jpeg' });
+      }
+    };
+    img.onerror = () => reject(new Error('Obrázok sa nepodarilo načítať.'));
+    img.src = dataUrl;
+  });
+}
+
+async function selectWebImage(candidate, cardEl) {
+  const statusEl = document.getElementById('web-image-status');
+  const user = await requireSignedIn();
+  if (!user) return;
+  if (cardEl) cardEl.classList.add('loading');
+  if (statusEl) statusEl.textContent = 'Sťahujem obrázok…';
+
+  const idToken = await user.getIdToken();
+  const urlsToTry = [candidate.imageUrl];
+  if (candidate.thumbUrl && candidate.thumbUrl !== candidate.imageUrl) {
+    urlsToTry.push(candidate.thumbUrl);
+  }
+
+  let fetched = null;
+  let lastErr = '';
+  for (const url of urlsToTry) {
+    try {
+      const resp = await fetch('/api/fetch-image', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`
+        },
+        body: JSON.stringify({ url })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data?.dataUrl) {
+        fetched = data;
+        break;
+      }
+      lastErr = data?.error || `HTTP ${resp.status}`;
+    } catch {
+      lastErr = 'Chyba pripojenia pri sťahovaní.';
+    }
+  }
+
+  if (cardEl) cardEl.classList.remove('loading');
+  if (!fetched) {
+    if (statusEl) statusEl.textContent = lastErr || 'Obrázok sa nepodarilo použiť — skús iný.';
+    showToast(lastErr || 'Obrázok sa nepodarilo stiahnuť, vyber iný.', true);
+    return;
+  }
+
+  try {
+    const compressed = await compressImageDataUrl(fetched.dataUrl, 720, 0.78);
+    state.currentPhoto = compressed.dataUrl;
+    state.currentAiImage = {
+      base64: compressed.dataUrl.split(',')[1] || '',
+      mimeType: compressed.mimeType
+    };
+    updatePhotoPreview(compressed.dataUrl, `Obrázok z webu: ${candidate.title || 'nájdený produkt'}`);
+    closeWebImagePicker();
+    showToast('Obrázok z webu bol priložený k položke.');
+  } catch {
+    if (statusEl) statusEl.textContent = 'Obrázok sa nepodarilo spracovať — skús iný.';
+    showToast('Obrázok sa nepodarilo spracovať.', true);
+  }
+}
+
+async function runWebImageSearch() {
+  const queryInput = document.getElementById('web-image-query');
+  const statusEl = document.getElementById('web-image-status');
+  const resultsEl = document.getElementById('web-image-results');
+  const searchBtn = document.getElementById('btn-run-web-image-search');
+  if (!queryInput || !statusEl || !resultsEl) return;
+
+  const query = queryInput.value.trim();
+  updateWebImageGoogleLink(query);
+  if (query.length < 2) {
+    statusEl.textContent = 'Zadaj názov položky (min. 2 znaky).';
+    resultsEl.innerHTML = '';
+    return;
+  }
+
+  const user = await requireSignedIn();
+  if (!user) return;
+
+  if (searchBtn) searchBtn.disabled = true;
+  statusEl.textContent = `Hľadám „${query}“…`;
+  resultsEl.innerHTML = '';
+
+  try {
+    const idToken = await user.getIdToken();
+    const resp = await fetch(`/api/image-search?q=${encodeURIComponent(query)}`, {
+      headers: { Authorization: `Bearer ${idToken}` }
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      statusEl.textContent = data?.error || 'Vyhľadávanie obrázkov zlyhalo.';
+      return;
+    }
+    const items = Array.isArray(data?.results) ? data.results : [];
+    if (items.length === 0) {
+      statusEl.textContent = 'Nenašli sa žiadne obrázky. Skús upraviť názov alebo Google Obrázky ↗';
+      return;
+    }
+    statusEl.textContent = `Nájdené (${items.length}) — klikni na obrázok pre použitie:`;
+    resultsEl.innerHTML = items
+      .map(
+        (item, idx) => `
+          <button type="button" class="web-img-card" data-web-img-idx="${idx}" title="${escapeHtml(item.title || query)}">
+            <img src="${escapeHtml(item.thumbUrl || item.imageUrl)}" alt="${escapeHtml(item.title || query)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+            <span class="web-img-card-title">${escapeHtml(item.title || query)}</span>
+          </button>
+        `
+      )
+      .join('');
+    resultsEl.querySelectorAll('[data-web-img-idx]').forEach((btn) => {
+      const idx = Number(btn.dataset.webImgIdx);
+      const img = btn.querySelector('img');
+      if (img) {
+        img.addEventListener('error', () => {
+          btn.style.display = 'none';
+        });
+      }
+      btn.addEventListener('click', () => {
+        const candidate = items[idx];
+        if (candidate) void selectWebImage(candidate, btn);
+      });
+    });
+  } catch {
+    statusEl.textContent = 'Chyba pripojenia pri vyhľadávaní.';
+  } finally {
+    if (searchBtn) searchBtn.disabled = false;
+  }
+}
+
+async function openWebImagePicker() {
+  const picker = document.getElementById('web-image-picker');
+  const queryInput = document.getElementById('web-image-query');
+  if (!picker || !queryInput) return;
+
+  const autoQuery = buildWebImageQuery();
+  queryInput.value = autoQuery;
+  updateWebImageGoogleLink(autoQuery);
+  picker.classList.remove('hidden');
+  dismissMobileKeyboard();
+  picker.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  if (autoQuery.length >= 2) {
+    await runWebImageSearch();
+  } else {
+    const statusEl = document.getElementById('web-image-status');
+    if (statusEl) statusEl.textContent = 'Najprv vyplň názov položky alebo ho zadaj vyššie.';
   }
 }
 
@@ -2850,7 +3063,25 @@ function bindEvents() {
     setAiBadge('', '');
     clearAiCatalogMatch();
     clearAiManufacturerHint();
+    closeWebImagePicker();
     updatePhotoPreview('', '');
+  });
+  document.getElementById('btn-web-image-search')?.addEventListener('click', () => {
+    void openWebImagePicker();
+  });
+  document.getElementById('btn-run-web-image-search')?.addEventListener('click', () => {
+    dismissMobileKeyboard();
+    void runWebImageSearch();
+  });
+  document.getElementById('btn-close-web-image-picker')?.addEventListener('click', () => {
+    closeWebImagePicker();
+  });
+  document.getElementById('web-image-query')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      dismissMobileKeyboard();
+      void runWebImageSearch();
+    }
   });
 
   // Save item
