@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.12.3';
+} from './firebase.js?v=1.13.0';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.12.3';
+} from './csvImport.js?v=1.13.0';
 import {
   CATALOG_SECTIONS,
   findMatchingTemplateForItem,
@@ -33,7 +33,7 @@ import {
   getMergedList,
   makeBuiltinTemplateId,
   mergeCatalogTemplates
-} from './catalog.js?v=1.12.3';
+} from './catalog.js?v=1.13.0';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -70,7 +70,7 @@ import {
   THREAD_PRESETS,
   USAGE_OPTIONS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.12.3';
+} from './schema.js?v=1.13.0';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -2874,45 +2874,208 @@ async function handleCatalogPhotoFile(file) {
   }
 }
 
+let catWebCtx = null;
+
+function setCatWebStatus(msg, variant = 'info') {
+  const el = document.getElementById('cat-web-status');
+  if (!el) return;
+  if (!msg) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+  el.className = `ai-mfg-hint ${variant === 'ok' ? 'ai-mfg-hint-ok' : variant === 'warn' ? 'ai-mfg-hint-guess' : 'ai-mfg-hint-info'}`;
+  el.textContent = msg;
+}
+
+async function applyCatalogWebCandidate(candidate, cardEl = null) {
+  if (!catWebCtx || !candidate) return;
+  const user = await requireSignedIn();
+  if (!user) return;
+  if (cardEl) cardEl.classList.add('loading');
+  setCatWebStatus('Sťahujem a optimalizujem vybraný obrázok…', 'info');
+
+  const idToken = await user.getIdToken();
+  const urlsToTry = [candidate.imageUrl];
+  if (candidate.thumbUrl && candidate.thumbUrl !== candidate.imageUrl) {
+    urlsToTry.push(candidate.thumbUrl);
+  }
+
+  let fetched = null;
+  for (const url of urlsToTry) {
+    try {
+      const resp = await fetch('/api/fetch-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ url })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data?.dataUrl) {
+        fetched = data;
+        break;
+      }
+    } catch {
+      // try fallback url
+    }
+  }
+  if (cardEl) cardEl.classList.remove('loading');
+  if (!fetched) {
+    setCatWebStatus('Tento obrázok sa nepodarilo stiahnuť (blokovaný zdroj). Vyber iný.', 'warn');
+    showToast('Obrázok sa nepodarilo stiahnuť, vyber iný.', true);
+    return;
+  }
+
+  try {
+    const compressed = await compressImageDataUrl(fetched.dataUrl, 640, 0.78);
+    const saveQuery = Boolean(document.getElementById('cat-web-save-query')?.checked);
+    const nextQuery = saveQuery && catWebCtx.recommendedQuery ? catWebCtx.recommendedQuery : catWebCtx.tpl.photoQuery;
+
+    if (catWebCtx.applyToModal) {
+      updateTplModalPhotoPreview(compressed.dataUrl);
+      if (saveQuery && nextQuery) {
+        const qInput = document.getElementById('tpl-field-photo-query');
+        if (qInput) qInput.value = nextQuery;
+      }
+      closeModal('modal-catalog-web-photo');
+      showToast('Obrázok vybraný z webu — klikni Uložiť šablónu.');
+    } else {
+      await saveCatalogTemplateDoc(
+        { ...catWebCtx.tpl, photo: compressed.dataUrl, photoQuery: nextQuery || '' },
+        catWebCtx.tpl.id
+      );
+      closeModal('modal-catalog-web-photo');
+      showToast(`Obrázok priradený k šablóne „${catWebCtx.tpl.label}“.`);
+    }
+  } catch {
+    setCatWebStatus('Obrázok sa nepodarilo spracovať — skús iný.', 'warn');
+    showToast('Obrázok sa nepodarilo spracovať.', true);
+  }
+}
+
+async function runCatalogAiImageSearch({ skipAiQuery = false } = {}) {
+  if (!catWebCtx) return;
+  const user = await requireSignedIn();
+  if (!user) return;
+
+  const queryInput = document.getElementById('cat-web-query');
+  const resultsEl = document.getElementById('cat-web-results');
+  const applyBestBtn = document.getElementById('btn-cat-web-apply-best');
+  const searchBtn = document.getElementById('btn-cat-web-search');
+  if (!resultsEl) return;
+
+  const manualQuery = queryInput?.value.trim() || '';
+  if (searchBtn) searchBtn.disabled = true;
+  if (applyBestBtn) applyBestBtn.classList.add('hidden');
+  resultsEl.innerHTML = '';
+  setCatWebStatus(
+    skipAiQuery
+      ? `Hľadám „${manualQuery}“ a nechávam AI vybrať najlepší obrázok…`
+      : 'AI optimalizuje hľadaný výraz, sťahuje náhľady a vyhodnocuje zhodu…',
+    'info'
+  );
+
+  try {
+    const idToken = await user.getIdToken();
+    const resp = await fetch('/api/catalog-image-find', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({
+        ...catWebCtx.tpl,
+        photoQuery: manualQuery || catWebCtx.tpl.photoQuery || '',
+        skipAiQuery
+      })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      setCatWebStatus(data?.error || 'Vyhľadávanie obrázkov zlyhalo.', 'warn');
+      return;
+    }
+
+    const items = Array.isArray(data?.results) ? data.results : [];
+    const recQuery = String(data?.recommendedQuery || data?.query || manualQuery).trim();
+    catWebCtx.recommendedQuery = recQuery;
+    catWebCtx.results = items;
+    if (queryInput && recQuery && !skipAiQuery) queryInput.value = recQuery;
+
+    if (items.length === 0) {
+      setCatWebStatus('Nenašli sa žiadne obrázky. Uprav hľadaný výraz vyššie a skús znova.', 'warn');
+      return;
+    }
+
+    const bestIdx = typeof data?.recommendedIndex === 'number' ? data.recommendedIndex : -1;
+    const best = bestIdx >= 0 ? items[bestIdx] : null;
+    if (best) {
+      const scoreTxt = best.aiScore != null ? ` (${best.aiScore} %)` : '';
+      setCatWebStatus(
+        `AI odporúča 1. obrázok${scoreTxt}${best.aiReason ? `: ${best.aiReason}` : ''}. Model: ${data.modelUsed || 'Gemini'}.`,
+        'ok'
+      );
+      if (applyBestBtn) {
+        applyBestBtn.classList.remove('hidden');
+        applyBestBtn.onclick = () => void applyCatalogWebCandidate(best);
+      }
+    } else if (data?.aiUsed) {
+      setCatWebStatus('AI nenašlo jednoznačnú zhodu — vyber obrázok ručne alebo uprav výraz.', 'warn');
+    } else {
+      setCatWebStatus(`Nájdených ${items.length} obrázkov (bez AI vyhodnotenia) — klikni na najvhodnejší.`, 'info');
+    }
+
+    resultsEl.innerHTML = items
+      .map((item, idx) => {
+        const rec = Boolean(item.aiRecommended);
+        const badgeHtml = rec ? `<span class="cat-web-badge">★ AI odporúča</span>` : '';
+        const scoreHtml = item.aiScore != null ? `<div class="cat-web-score">Zhoda: ${item.aiScore} %</div>` : '';
+        const reasonText = item.aiReason || item.title || '';
+        return `
+          <button type="button" class="cat-web-card${rec ? ' recommended' : ''}" data-cat-web-idx="${idx}" title="${escapeHtml(item.title || '')}">
+            ${badgeHtml}
+            <img src="${escapeHtml(item.thumbUrl || item.imageUrl)}" alt="${escapeHtml(item.title || '')}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+            ${scoreHtml}
+            <div class="cat-web-reason">${escapeHtml(reasonText)}</div>
+          </button>
+        `;
+      })
+      .join('');
+
+    resultsEl.querySelectorAll('[data-cat-web-idx]').forEach((card) => {
+      const idx = Number(card.dataset.catWebIdx);
+      const img = card.querySelector('img');
+      if (img) {
+        img.addEventListener('error', () => {
+          card.style.display = 'none';
+        });
+      }
+      card.addEventListener('click', () => {
+        void applyCatalogWebCandidate(items[idx], card);
+      });
+    });
+  } catch {
+    setCatWebStatus('Chyba pripojenia pri AI vyhľadávaní.', 'warn');
+  } finally {
+    if (searchBtn) searchBtn.disabled = false;
+  }
+}
+
 async function fetchWebPhotoForTemplate(tpl, { applyToModal = false } = {}) {
   const user = await requireSignedIn();
   if (!user) return;
-  const query = String(tpl.photoQuery || `${tpl.manufacturer || ''} ${tpl.name || tpl.label || ''}`).replace(/\s+/g, ' ').trim();
-  if (query.length < 2) {
-    showToast('Zadaj hľadaný výraz alebo názov šablóny.', true);
-    return;
+  catWebCtx = {
+    tpl: { ...tpl },
+    applyToModal,
+    recommendedQuery: '',
+    results: []
+  };
+  const titleEl = document.getElementById('modal-cat-web-title');
+  if (titleEl) titleEl.textContent = `AI výber obrázka — ${tpl.label || tpl.name || 'Šablóna'}`;
+  const queryInput = document.getElementById('cat-web-query');
+  if (queryInput) {
+    queryInput.value = String(
+      tpl.photoQuery || [tpl.manufacturer !== 'No name' ? tpl.manufacturer : '', tpl.name || tpl.label || ''].filter(Boolean).join(' ')
+    ).trim();
   }
-  showToast(`Hľadám obrázok pre „${query}“…`);
-  try {
-    const idToken = await user.getIdToken();
-    const resp = await fetch(`/api/image-search?q=${encodeURIComponent(query)}`, {
-      headers: { Authorization: `Bearer ${idToken}` }
-    });
-    const data = await resp.json().catch(() => ({}));
-    const candidates = Array.isArray(data?.results) ? data.results.slice(0, 3) : [];
-    for (const c of candidates) {
-      const imgResp = await fetch('/api/fetch-image', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-        body: JSON.stringify({ url: c.imageUrl || c.thumbUrl })
-      });
-      if (!imgResp.ok) continue;
-      const imgData = await imgResp.json().catch(() => ({}));
-      if (!imgData?.dataUrl) continue;
-      const compressed = await compressImageDataUrl(imgData.dataUrl, 640, 0.78);
-      if (applyToModal) {
-        updateTplModalPhotoPreview(compressed.dataUrl);
-        showToast('Obrázok z webu bol načítaný — klikni Uložiť šablónu.');
-      } else {
-        await saveCatalogTemplateDoc({ ...tpl, photo: compressed.dataUrl }, tpl.id);
-        showToast(`Obrázok z webu priradený k šablóne „${tpl.label}“.`);
-      }
-      return;
-    }
-    showToast('Nepodarilo sa nájsť vhodný obrázok.', true);
-  } catch {
-    showToast('Chyba pri hľadaní obrázka.', true);
-  }
+  dismissMobileKeyboard();
+  openModal('modal-catalog-web-photo');
+  await runCatalogAiImageSearch({ skipAiQuery: false });
 }
 
 async function syncCatalogPhotosToItems(btnEl = null) {
@@ -3679,6 +3842,17 @@ function bindEvents() {
     document.getElementById('btn-tpl-duplicate').classList.add('hidden');
     dismissMobileKeyboard();
     showToast('Kópia šablóny pripravená — uprav parametre a klikni Uložiť šablónu.');
+  });
+  document.getElementById('btn-cat-web-search')?.addEventListener('click', () => {
+    dismissMobileKeyboard();
+    void runCatalogAiImageSearch({ skipAiQuery: false });
+  });
+  document.getElementById('cat-web-query')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      dismissMobileKeyboard();
+      void runCatalogAiImageSearch({ skipAiQuery: true });
+    }
   });
   document.getElementById('tpl-photo-preview-img')?.addEventListener('click', () => {
     const src = document.getElementById('tpl-field-photo')?.value || '';

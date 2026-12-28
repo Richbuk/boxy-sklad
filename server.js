@@ -189,6 +189,91 @@ function cleanJsonText(raw) {
   return trimmed;
 }
 
+async function callGeminiParts({
+  apiKey,
+  parts,
+  responseSchema,
+  temperature = 0.1,
+  timeoutMs = 7000
+}) {
+  const now = Date.now();
+  const fullChain = buildModelChain();
+  const healthy = fullChain.filter((m) => (modelCooldownUntil.get(m) || 0) <= now);
+  const candidates = healthy.length > 0 ? healthy : ['gemini-3.5-flash-lite', fullChain[0]];
+  let lastError = 'AI služba je dočasne vyťažená.';
+
+  for (let i = 0; i < candidates.length; i++) {
+    const model = candidates[i];
+    const isLast = i === candidates.length - 1;
+    const attemptTimeout = isLast ? Math.max(timeoutMs, 10_000) : timeoutMs;
+    const useZeroThinking = supportsZeroThinking(model);
+
+    const makeBody = (withThinking) =>
+      JSON.stringify({
+        contents: [{ parts }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          ...(responseSchema ? { responseSchema } : {}),
+          temperature,
+          maxOutputTokens: 1024,
+          ...(withThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {})
+        }
+      });
+
+    const t0 = Date.now();
+    try {
+      let apiRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(attemptTimeout),
+          body: makeBody(useZeroThinking)
+        }
+      );
+
+      if (apiRes.status === 400 && useZeroThinking) {
+        apiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(attemptTimeout),
+            body: makeBody(false)
+          }
+        );
+      }
+
+      const apiJson = await apiRes.json();
+      if (!apiRes.ok) {
+        const msg = apiJson?.error?.message || `HTTP ${apiRes.status}`;
+        lastError = msg;
+        if (apiRes.status === 503 || apiRes.status === 429 || apiRes.status >= 500) {
+          modelCooldownUntil.set(model, Date.now() + COOLDOWN_MS);
+          continue;
+        }
+        if (!isLast) continue;
+        throw new Error(msg);
+      }
+
+      const rawText = apiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      if (!rawText) {
+        lastError = 'Model nevrátil žiadny text.';
+        continue;
+      }
+      const parsed = JSON.parse(cleanJsonText(rawText));
+      return { parsed, modelUsed: model, elapsedMs: Date.now() - t0 };
+    } catch (err) {
+      lastError = err?.message || lastError;
+      if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+        modelCooldownUntil.set(model, Date.now() + COOLDOWN_MS);
+      }
+      if (!isLast) continue;
+    }
+  }
+  throw new Error(lastError);
+}
+
 async function callGeminiVision({
   apiKey,
   prompt,
@@ -883,6 +968,291 @@ async function handleFetchImage(req, res) {
   }
 }
 
+async function downloadThumbnailInlineData(rawUrl, timeoutMs = 3500) {
+  const safe = isSafePublicHttpUrl(rawUrl);
+  if (!safe) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(safe.toString(), {
+      signal: controller.signal,
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'image/webp,image/png,image/jpeg,image/*;q=0.8'
+      }
+    });
+    if (!resp.ok) return null;
+    if (resp.url && !isSafePublicHttpUrl(resp.url)) return null;
+    const mimeType = String(resp.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!/^image\/(jpeg|jpg|png|webp)$/i.test(mimeType)) return null;
+    const lenHeader = Number(resp.headers.get('content-length') || 0);
+    if (lenHeader > 1.5 * 1024 * 1024) return null;
+    const buf = Buffer.from(await resp.arrayBuffer());
+    if (buf.length < 500 || buf.length > 1.5 * 1024 * 1024) return null;
+    return {
+      mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
+      rawBase64: buf.toString('base64')
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const CATALOG_QUERY_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    primaryQuery: { type: 'STRING' },
+    fallbackQuery: { type: 'STRING' }
+  },
+  required: ['primaryQuery', 'fallbackQuery']
+};
+
+const CATALOG_RANK_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    bestIndex: { type: 'INTEGER' },
+    scores: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          index: { type: 'INTEGER' },
+          score: { type: 'INTEGER' },
+          matches: { type: 'BOOLEAN' },
+          reason: { type: 'STRING' }
+        },
+        required: ['index', 'score', 'matches', 'reason']
+      }
+    },
+    suggestedPhotoQuery: { type: 'STRING' }
+  },
+  required: ['bestIndex', 'scores']
+};
+
+async function handleCatalogImageFind(req, res) {
+  const uid = await verifyFirebaseIdToken(req.headers.authorization);
+  if (!uid) {
+    sendJson(res, 401, { error: 'Pre AI hľadanie obrázkov sa najprv prihlás.' });
+    return;
+  }
+  if (!checkRateLimit(uid)) {
+    sendJson(res, 429, { error: 'Príliš veľa požiadaviek. Skús o minútu.' });
+    return;
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    sendJson(res, 400, { error: 'Neplatná požiadavka.' });
+    return;
+  }
+
+  const tplLabel = String(body?.label || '').trim().slice(0, 80);
+  const tplName = String(body?.name || '').trim().slice(0, 120);
+  const category = String(body?.category || '').trim().slice(0, 40);
+  const manufacturer = String(body?.manufacturer || '').trim().slice(0, 60);
+  const headType = String(body?.headType || '').trim().slice(0, 60);
+  const driveType = String(body?.driveType || '').trim().slice(0, 40);
+  const material = String(body?.material || '').trim().slice(0, 60);
+  const finish = String(body?.finish || '').trim().slice(0, 60);
+  const plugCode = String(body?.plugCode || '').trim().slice(0, 20);
+  const userQuery = String(body?.photoQuery || '').trim().slice(0, 120);
+  const notes = String(body?.notes || '').trim().slice(0, 200);
+  const skipAiQuery = Boolean(body?.skipAiQuery);
+
+  const fallbackBase = [
+    userQuery,
+    !userQuery && manufacturer && manufacturer.toLowerCase() !== 'no name' ? manufacturer : '',
+    !userQuery ? (tplName || tplLabel) : '',
+    !userQuery && plugCode && !(tplName || tplLabel).toLowerCase().includes(plugCode.toLowerCase()) ? plugCode : ''
+  ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+
+  if (fallbackBase.length < 2) {
+    sendJson(res, 400, { error: 'Zadaj názov šablóny alebo hľadaný výraz (min. 2 znaky).' });
+    return;
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  const queries = [fallbackBase];
+  let modelUsed = '';
+  let aiUsed = false;
+
+  // Step 1: AI query optimization for clean product photos
+  if (apiKey && !skipAiQuery) {
+    const queryPrompt = `Si expert na spojovací materiál (skrutky, matice, podložky, hmoždinky).
+Zostav 2 veľmi presné vyhľadávacie výrazy pre vyhľadávač obrázkov produktov (ideálne čistá produktová fotka na bielom pozadí, bez textu, bez reklám).
+Údaje o šablóne:
+- Druh: ${category || 'neuvedené'}
+- Názov: ${tplName || tplLabel}
+- Značka: ${manufacturer || 'No name'}
+- Kód hmoždinky: ${plugCode || '—'}
+- Hlava/golier: ${headType || '—'}
+- Drážka/kľúč: ${driveType || '—'}
+- Materiál/povrch: ${[material, finish].filter(Boolean).join(', ') || '—'}
+- Poznámka: ${notes || '—'}
+- Pôvodný výraz: ${userQuery || '—'}
+
+Pravidlá:
+- primaryQuery: najpresnejší krátky produktový dopyt (3–6 slov, kľudne po nemecky alebo anglicky s DIN kódom ak je to presnejšie, napr. "Fischer DuoPower wall plug" alebo "DIN 933 hex bolt zinc").
+- fallbackQuery: alternatívny krátky dopyt po slovensky/česky alebo všeobecnejší výraz.
+- Nepoužívaj úvodzovky.`;
+    try {
+      const qr = await callGeminiParts({
+        apiKey,
+        parts: [{ text: queryPrompt }],
+        responseSchema: CATALOG_QUERY_SCHEMA,
+        temperature: 0.1,
+        timeoutMs: 4500
+      });
+      modelUsed = qr.modelUsed || '';
+      const pq = String(qr.parsed?.primaryQuery || '').trim().slice(0, 120);
+      const fq = String(qr.parsed?.fallbackQuery || '').trim().slice(0, 120);
+      if (pq.length >= 2) {
+        queries.unshift(pq);
+        aiUsed = true;
+      }
+      if (fq.length >= 2 && !queries.includes(fq)) {
+        queries.push(fq);
+      }
+    } catch {
+      // fallback gracefully to base query
+    }
+  }
+
+  // Step 2: Search Bing (multi-query deduplicated), fallback to Wikimedia
+  const uniqueQueries = Array.from(new Set(queries.map((q) => q.trim()).filter((q) => q.length >= 2))).slice(0, 2);
+  const seenUrls = new Set();
+  let candidates = [];
+  for (const q of uniqueQueries) {
+    try {
+      const found = await searchBingImages(q, 8);
+      for (const item of found) {
+        if (seenUrls.has(item.imageUrl)) continue;
+        seenUrls.add(item.imageUrl);
+        candidates.push(item);
+        if (candidates.length >= 10) break;
+      }
+      if (candidates.length >= 8) break;
+    } catch {
+      // continue to next query
+    }
+  }
+  if (candidates.length === 0) {
+    try {
+      candidates = await searchWikimediaImages(uniqueQueries[0] || fallbackBase, 8);
+    } catch {
+      candidates = [];
+    }
+  }
+
+  // Step 3: AI visual verification & ranking of top 4 thumbnails
+  let recommendedIndex = -1;
+  let recommendedQuery = uniqueQueries[0] || fallbackBase;
+
+  if (apiKey && candidates.length > 0) {
+    const toCheck = candidates.slice(0, 4);
+    const downloads = await Promise.allSettled(
+      toCheck.map((c) => downloadThumbnailInlineData(c.thumbUrl || c.imageUrl, 3500))
+    );
+    const validEntries = [];
+    downloads.forEach((d, idx) => {
+      if (d.status === 'fulfilled' && d.value) {
+        validEntries.push({ idx, inline: d.value, title: toCheck[idx].title });
+      }
+    });
+
+    if (validEntries.length > 0) {
+      const parts = [
+        {
+          text: `Porovnaj priložené náhľady obrázkov pre šablónu v katalógu spojovacieho materiálu:
+- Druh: ${category || '—'}
+- Názov: ${tplName || tplLabel}
+- Značka: ${manufacturer || 'No name'}
+- Kód hmoždinky: ${plugCode || '—'}
+- Hlava/golier: ${headType || '—'}
+- Drážka/kľúč: ${driveType || '—'}
+- Materiál/povrch: ${[material, finish].filter(Boolean).join(', ') || '—'}
+
+Obrázky sú očíslované v poradí indexov: ${validEntries.map((e, pos) => `pozícia ${pos} = index ${e.idx} ("${e.title}")`).join('; ')}.
+
+Vyber najlepší čistý produktový obrázok (ideálne samotná skrutka/matica/podložka/hmoždinka na svetlom alebo bielom pozadí, bez veľkého reklamného textu, bez vodoznaku a bez nesúvisiaceho náradia).
+Vráť JSON podľa schémy:
+- bestIndex: index najlepšieho obrázka (použi presne pôvodný index z vyššie uvedeného zoznamu, alebo -1 ak žiadny nesedí)
+- scores: pole pre každý poskytnutý obrázok (index, score 0..100, matches true/false, reason krátko po slovensky max 12 slov)
+- suggestedPhotoQuery: najlepší krátky hľadaný výraz do budúcna (bez úvodzoviek)`
+        }
+      ];
+      for (const e of validEntries) {
+        parts.push({ inline_data: { mime_type: e.inline.mimeType, data: e.inline.rawBase64 } });
+      }
+
+      try {
+        const ranked = await callGeminiParts({
+          apiKey,
+          parts,
+          responseSchema: CATALOG_RANK_SCHEMA,
+          temperature: 0.1,
+          timeoutMs: 8500
+        });
+        aiUsed = true;
+        if (ranked.modelUsed) modelUsed = ranked.modelUsed;
+        const scoreList = Array.isArray(ranked.parsed?.scores) ? ranked.parsed.scores : [];
+        const scoreMap = new Map();
+        for (const s of scoreList) {
+          scoreMap.set(Number(s.index), {
+            aiScore: Math.max(0, Math.min(100, Number(s.score) || 0)),
+            aiMatches: Boolean(s.matches),
+            aiReason: String(s.reason || '').trim().slice(0, 120)
+          });
+        }
+        candidates = candidates.map((c, idx) => {
+          const info = scoreMap.get(idx);
+          return {
+            ...c,
+            aiScore: info ? info.aiScore : null,
+            aiMatches: info ? info.aiMatches : false,
+            aiReason: info ? info.aiReason : '',
+            aiRecommended: false
+          };
+        });
+
+        const bestOrigIdx = Number(ranked.parsed?.bestIndex);
+        if (Number.isInteger(bestOrigIdx) && bestOrigIdx >= 0 && bestOrigIdx < candidates.length) {
+          candidates[bestOrigIdx].aiRecommended = true;
+        }
+        if (typeof ranked.parsed?.suggestedPhotoQuery === 'string' && ranked.parsed.suggestedPhotoQuery.trim().length >= 2) {
+          recommendedQuery = ranked.parsed.suggestedPhotoQuery.trim().slice(0, 120);
+        }
+
+        // Re-order so AI-recommended item is #0, then descending aiScore, then unranked
+        candidates.sort((a, b) => {
+          if (a.aiRecommended !== b.aiRecommended) return a.aiRecommended ? -1 : 1;
+          const sa = a.aiScore ?? -1;
+          const sb = b.aiScore ?? -1;
+          return sb - sa;
+        });
+        recommendedIndex = candidates.findIndex((c) => c.aiRecommended);
+      } catch {
+        // return unranked candidates gracefully
+      }
+    }
+  }
+
+  sendJson(res, 200, {
+    query: uniqueQueries[0] || fallbackBase,
+    queries: uniqueQueries,
+    recommendedQuery,
+    recommendedIndex,
+    aiUsed,
+    modelUsed,
+    results: candidates
+  });
+}
+
 function setCommonHeaders(res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -911,6 +1281,11 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === '/api/image-search' && req.method === 'GET') {
     await handleImageSearch(req, res, reqUrl);
+    return;
+  }
+
+  if (pathname === '/api/catalog-image-find' && req.method === 'POST') {
+    await handleCatalogImageFind(req, res);
     return;
   }
 
