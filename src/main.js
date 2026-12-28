@@ -20,11 +20,19 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.10.1';
+} from './firebase.js?v=1.11.0';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.10.1';
+} from './csvImport.js?v=1.11.0';
+import {
+  CATALOG_SECTIONS,
+  getDefaultList,
+  getListSectionMeta,
+  getMergedList,
+  makeBuiltinTemplateId,
+  mergeCatalogTemplates
+} from './catalog.js?v=1.11.0';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -61,7 +69,7 @@ import {
   THREAD_PRESETS,
   USAGE_OPTIONS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.10.1';
+} from './schema.js?v=1.11.0';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -104,12 +112,18 @@ const state = {
   currentAiImage: null,
   receiptItems: [],
   csvImportPlan: null,
+  catalogDocs: [],
+  catalogSection: 'templates',
+  catalogTplCategory: 'skrutka',
+  catalogThreadGroup: 'metricke_dlzky',
   lastError: null
 };
 
 let unsubStorages = null;
 let unsubBoxes = null;
 let unsubItems = null;
+let unsubCatalog = null;
+let catalogPhotoTarget = null;
 let toastTimer = null;
 let aiAbortController = null;
 let aiElapsedTimer = null;
@@ -196,6 +210,7 @@ function rebuildSearchIndex() {
 function cleanupSubcollections() {
   if (unsubBoxes) { unsubBoxes(); unsubBoxes = null; }
   if (unsubItems) { unsubItems(); unsubItems = null; }
+  if (unsubCatalog) { unsubCatalog(); unsubCatalog = null; }
 }
 
 function cleanupAll() {
@@ -250,6 +265,20 @@ function attachStorageSubcollections(storageId) {
       try { handleFirestoreError(err, OperationType.LIST, `storages/${storageId}/items`); } catch {}
     }
   );
+
+  unsubCatalog = onSnapshot(
+    query(collection(db, 'storages', storageId, 'catalog'), limit(300)),
+    (snap) => {
+      state.catalogDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      syncCatalogToAddForm();
+      if (state.view === 'catalog') {
+        renderContent();
+      }
+    },
+    (err) => {
+      try { handleFirestoreError(err, OperationType.LIST, `storages/${storageId}/catalog`); } catch {}
+    }
+  );
 }
 
 function startAuthListener() {
@@ -263,6 +292,8 @@ function startAuthListener() {
       state.storages = [];
       state.activeStorageId = null;
       state.boxes = [];
+      state.catalogDocs = [];
+      syncCatalogToAddForm();
       state.items = [];
       rebuildSearchIndex();
       renderAll();
@@ -628,8 +659,9 @@ function renderPillsAndSelects() {
     ...materials.map((m) => `<option value="${escapeHtml(m)}" ${state.filters.material === m ? 'selected' : ''}>${escapeHtml(m)}</option>`)
   ].join('');
 
-  ['table', 'boxes', 'cards'].forEach((v) => {
+  ['table', 'boxes', 'cards', 'catalog'].forEach((v) => {
     const btn = document.getElementById(`view-${v}`);
+    if (!btn) return;
     const active = state.view === v;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', String(active));
@@ -755,6 +787,11 @@ function renderContent() {
   }
 
   syncStatus.innerHTML = `<span class="status-dot online"></span><span>Synchronizované · ${escapeHtml(state.user.email || '')}</span>`;
+
+  if (state.view === 'catalog') {
+    renderCatalogView(container, summary);
+    return;
+  }
 
   const allFiltered = getFilteredItems();
   const totalItems = allFiltered.length;
@@ -2494,7 +2531,8 @@ function renderThreadPresetSelector() {
     });
   });
 
-  fillQuickChips('thread-quick-chips', 'field-thread', activeGroup.presets, (v) => String(v), () => {
+  const mergedThreads = getMergedList(`threads_${activeGroup.id}`, state.catalogDocs).values;
+  fillQuickChips('thread-quick-chips', 'field-thread', mergedThreads, (v) => String(v), () => {
     syncFromThreadInput({ updateDrive: true });
   });
 }
@@ -2502,11 +2540,14 @@ function renderThreadPresetSelector() {
 function renderTemplatePresets(category) {
   const container = document.getElementById('template-presets');
   if (!container) return;
-  const templates = ITEM_TEMPLATES[category] || [];
+  const templates = mergeCatalogTemplates(category, state.catalogDocs);
   container.innerHTML = templates
-    .map(
-      (t, idx) => `<button type="button" class="preset-chip preset-chip-accent" data-tpl-idx="${idx}">${escapeHtml(t.label)}</button>`
-    )
+    .map((t, idx) => {
+      const thumbHtml = t.photo
+        ? `<img src="${escapeHtml(t.photo)}" alt="" class="tpl-chip-thumb" loading="lazy" />`
+        : '';
+      return `<button type="button" class="preset-chip preset-chip-accent${t.photo ? ' tpl-chip-with-photo' : ''}" data-tpl-idx="${idx}">${thumbHtml}<span>${escapeHtml(t.label)}</span></button>`;
+    })
     .join('');
 
   container.querySelectorAll('[data-tpl-idx]').forEach((btn) => {
@@ -2555,7 +2596,19 @@ function renderTemplatePresets(category) {
       dismissMobileKeyboard();
       showToast(`Šablóna „${tpl.label}“ aplikovaná.`);
       if (!state.currentPhoto || state.currentPhotoFromTemplate) {
-        void assignTemplatePhoto(tpl);
+        if (tpl.photo) {
+          templatePhotoReqId += 1;
+          state.currentPhoto = tpl.photo;
+          state.currentPhotoFromTemplate = true;
+          state.currentAiImage = {
+            base64: tpl.photo.includes(',') ? tpl.photo.split(',')[1] : tpl.photo,
+            mimeType: tpl.photo.startsWith('data:image/jpeg') ? 'image/jpeg' : 'image/webp'
+          };
+          setAiBadge('Foto zo šablóny', 'ok');
+          updatePhotoPreview(tpl.photo, `Uložené foto zo šablóny „${tpl.label}“.`);
+        } else {
+          void assignTemplatePhoto(tpl);
+        }
       }
     });
   });
@@ -2611,10 +2664,471 @@ function refreshHeadChipsForCategory(category) {
   if (inputEl) {
     inputEl.placeholder = isPlug ? 'napr. S golierom (L/K/R), Bez goliera' : 'napr. Zápustná';
   }
-  const options = isPlug ? WALL_PLUG_HEAD_OPTIONS : HEAD_SUGGESTIONS.slice(0, 5);
+  const options = isPlug
+    ? getMergedList('plugHeads', state.catalogDocs).values
+    : getMergedList('heads', state.catalogDocs).values.slice(0, 7);
   fillQuickChips('head-quick-chips', 'field-head', options, (v) => String(v), () => {
     syncFromThreadInput({ updateDrive: true });
   });
+}
+
+function syncCatalogToAddForm() {
+  const docs = state.catalogDocs || [];
+  const materials = getMergedList('materials', docs).values;
+  const finishes = getMergedList('finishes', docs).values;
+  const heads = getMergedList('heads', docs).values;
+  const plugHeads = getMergedList('plugHeads', docs).values;
+  const drives = getMergedList('drives', docs).values;
+  const manufacturers = getMergedList('manufacturers', docs).values;
+  const lengths = getMergedList('lengths', docs).values;
+  const qtys = getMergedList('qtys', docs).values;
+  const allThreads = Array.from(
+    new Set(THREAD_PRESET_GROUPS.flatMap((g) => getMergedList(`threads_${g.id}`, docs).values))
+  );
+
+  const setList = (id, arr) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = arr.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
+  };
+  setList('thread-list', allThreads);
+  setList('head-list', [...heads, ...plugHeads]);
+  setList('drive-list', drives);
+  setList('material-list', materials);
+  setList('finish-list', finishes);
+  setList('manufacturer-list', manufacturers);
+
+  const cat = document.getElementById('field-category')?.value || 'skrutka';
+  renderTemplatePresets(cat);
+  renderThreadPresetSelector();
+  refreshHeadChipsForCategory(cat);
+  fillQuickChips('length-quick-chips', 'field-length', lengths, (v) => String(v), (lenVal) => {
+    const threadInput = document.getElementById('field-thread');
+    if (threadInput && threadInput.value.trim()) {
+      const cur = threadInput.value.trim();
+      if (cur.endsWith('×') || cur.endsWith('x')) {
+        threadInput.value = `${cur.slice(0, -1)}×${lenVal}`;
+      } else if (/^M?\d+(?:[.,]\d+)?$/i.test(cur)) {
+        threadInput.value = `${cur}×${lenVal}`;
+      }
+    }
+    syncAutoItemName();
+  });
+  fillQuickChips('material-quick-chips', 'field-material', materials, (v) => String(v), () => syncAutoItemName());
+  fillQuickChips(
+    'finish-quick-chips',
+    'field-finish',
+    finishes,
+    (v) => v.replace(' (sadrokartón)', ''),
+    () => syncAutoItemName()
+  );
+  fillQuickChips('qty-quick-chips', 'field-qty', qtys);
+
+  const mfgContainer = document.getElementById('manufacturer-quick-chips');
+  const mfgInput = document.getElementById('field-manufacturer');
+  if (mfgContainer && mfgInput) {
+    mfgContainer.innerHTML = manufacturers.map((name) => {
+      const brand = getManufacturerBrand(name);
+      const titleAttr = brand.hint ? ` title="${escapeHtml(`${brand.label}: ${brand.hint}`)}"` : '';
+      return `<button type="button" class="mfg-chip" data-mfg-chip="${escapeHtml(name)}" style="--mfg-bg:${brand.bg}"${titleAttr}>${renderManufacturerSvg(name, 14)}<span>${escapeHtml(name)}</span></button>`;
+    }).join('');
+    mfgContainer.querySelectorAll('[data-mfg-chip]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        mfgInput.value = btn.dataset.mfgChip;
+        syncManufacturerPreview({ showHint: true });
+        dismissMobileKeyboard();
+      });
+    });
+    syncManufacturerPreview();
+  }
+}
+
+async function saveCatalogList(sectionKey, values) {
+  if (!state.activeStorageId || !state.user) return;
+  const clean = Array.from(new Set(values.map((v) => String(v).trim()).filter(Boolean))).slice(0, 120);
+  const docId = `list_${sectionKey}`;
+  const ref = doc(db, 'storages', state.activeStorageId, 'catalog', docId);
+  const existing = state.catalogDocs.find((d) => d.id === docId);
+  await setDoc(ref, {
+    type: 'list',
+    section: sectionKey,
+    values: clean,
+    createdByUid: existing?.createdByUid || state.user.uid,
+    updatedAt: Date.now()
+  });
+}
+
+async function resetCatalogList(sectionKey) {
+  if (!state.activeStorageId || !state.user) return;
+  const docId = `list_${sectionKey}`;
+  await deleteDoc(doc(db, 'storages', state.activeStorageId, 'catalog', docId));
+  showToast('Sekcia bola obnovená na predvolené hodnoty.');
+}
+
+async function saveCatalogTemplateDoc(tplData, docId = null) {
+  if (!state.activeStorageId || !state.user) return;
+  const targetId = docId || `tpl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const existing = state.catalogDocs.find((d) => d.id === targetId);
+  const payload = {
+    type: 'template',
+    category: tplData.category || 'skrutka',
+    label: String(tplData.label || '').trim().slice(0, 80),
+    name: String(tplData.name || '').trim().slice(0, 120),
+    photoQuery: String(tplData.photoQuery || '').trim().slice(0, 120),
+    usage: String(tplData.usage || ''),
+    plugCode: String(tplData.plugCode || '').trim().slice(0, 20),
+    manufacturer: String(tplData.manufacturer || '').trim().slice(0, 60),
+    headType: String(tplData.headType || '').trim().slice(0, 60),
+    driveType: String(tplData.driveType || '').trim().slice(0, 40),
+    material: String(tplData.material || '').trim().slice(0, 60),
+    finish: String(tplData.finish || '').trim().slice(0, 60),
+    threadGroup: String(tplData.threadGroup || '').trim().slice(0, 40),
+    notes: String(tplData.notes || '').trim().slice(0, 500),
+    photo: typeof tplData.photo === 'string' ? tplData.photo : '',
+    deleted: Boolean(tplData.deleted),
+    sortOrder: Number.isFinite(Number(tplData.sortOrder)) ? Number(tplData.sortOrder) : 50,
+    createdByUid: existing?.createdByUid || state.user.uid,
+    updatedAt: Date.now()
+  };
+  await setDoc(doc(db, 'storages', state.activeStorageId, 'catalog', targetId), payload);
+}
+
+function updateTplModalPhotoPreview(dataUrl) {
+  const wrap = document.getElementById('tpl-photo-preview-wrap');
+  const img = document.getElementById('tpl-photo-preview-img');
+  const clearBtn = document.getElementById('btn-tpl-clear-photo');
+  const hidden = document.getElementById('tpl-field-photo');
+  if (hidden) hidden.value = dataUrl || '';
+  if (dataUrl) {
+    if (img) img.src = dataUrl;
+    if (wrap) wrap.classList.remove('hidden');
+    if (clearBtn) clearBtn.classList.remove('hidden');
+  } else {
+    if (img) img.src = '';
+    if (wrap) wrap.classList.add('hidden');
+    if (clearBtn) clearBtn.classList.add('hidden');
+  }
+}
+
+function openCatalogTemplateModal(tpl = null, defaultCategory = 'skrutka') {
+  const catSel = document.getElementById('tpl-field-category');
+  const usageSel = document.getElementById('tpl-field-usage');
+  const grpSel = document.getElementById('tpl-field-thread-group');
+  if (catSel) {
+    catSel.innerHTML = ITEM_CATEGORIES.map((c) => `<option value="${c.id}">${escapeHtml(c.label)}</option>`).join('');
+  }
+  if (usageSel) {
+    usageSel.innerHTML = [
+      `<option value="">— Nešpecifikované —</option>`,
+      ...USAGE_OPTIONS.map((u) => `<option value="${u.id}">${escapeHtml(u.label)}</option>`)
+    ].join('');
+  }
+  if (grpSel) {
+    grpSel.innerHTML = [
+      `<option value="">— Predvolená —</option>`,
+      ...THREAD_PRESET_GROUPS.map((g) => `<option value="${g.id}">${escapeHtml(g.label)}</option>`)
+    ].join('');
+  }
+
+  document.getElementById('modal-tpl-title').textContent = tpl ? 'Upraviť šablónu' : 'Nová šablóna';
+  document.getElementById('tpl-field-id').value = tpl?.id || '';
+  document.getElementById('tpl-field-is-builtin').value = tpl?.isBuiltin ? '1' : '';
+  document.getElementById('tpl-field-category').value = tpl?.category || defaultCategory;
+  document.getElementById('tpl-field-usage').value = tpl?.usage || '';
+  document.getElementById('tpl-field-label').value = tpl?.label || '';
+  document.getElementById('tpl-field-name').value = tpl?.name || '';
+  document.getElementById('tpl-field-head').value = tpl?.headType || '';
+  document.getElementById('tpl-field-drive').value = tpl?.driveType || '';
+  document.getElementById('tpl-field-plug-code').value = tpl?.plugCode || '';
+  document.getElementById('tpl-field-material').value = tpl?.material || '';
+  document.getElementById('tpl-field-finish').value = tpl?.finish || '';
+  document.getElementById('tpl-field-manufacturer').value = tpl?.manufacturer || '';
+  document.getElementById('tpl-field-thread-group').value = tpl?.threadGroup || '';
+  document.getElementById('tpl-field-photo-query').value = tpl?.photoQuery || '';
+  document.getElementById('tpl-field-notes').value = tpl?.notes || '';
+  updateTplModalPhotoPreview(tpl?.photo || '');
+  const badge = document.getElementById('tpl-photo-status');
+  if (badge) badge.classList.add('hidden');
+  dismissMobileKeyboard();
+  openModal('modal-catalog-template');
+}
+
+async function handleCatalogPhotoFile(file) {
+  if (!file || !catalogPhotoTarget) return;
+  try {
+    const { thumb } = await preparePhotoForAi(file, { aiMaxSide: 1024, includeThumb: true });
+    const compressed = await compressImageDataUrl(thumb.dataUrl, 640, 0.78);
+    if (catalogPhotoTarget.mode === 'modal') {
+      updateTplModalPhotoPreview(compressed.dataUrl);
+      const badge = document.getElementById('tpl-photo-status');
+      if (badge) {
+        badge.textContent = 'Nová fotka pripravená (klikni Uložiť)';
+        badge.className = 'ai-badge ok';
+      }
+      showToast('Fotka šablóny nahradená — klikni Uložiť šablónu.');
+    } else if (catalogPhotoTarget.mode === 'card' && catalogPhotoTarget.tpl) {
+      const tpl = catalogPhotoTarget.tpl;
+      await saveCatalogTemplateDoc({ ...tpl, photo: compressed.dataUrl }, tpl.id);
+      showToast(`Fotka pre šablónu „${tpl.label}“ bola uložená.`);
+    }
+  } catch (err) {
+    showToast(err?.message || 'Nepodarilo sa spracovať fotografiu.', true);
+  } finally {
+    catalogPhotoTarget = null;
+  }
+}
+
+async function fetchWebPhotoForTemplate(tpl, { applyToModal = false } = {}) {
+  const user = await requireSignedIn();
+  if (!user) return;
+  const query = String(tpl.photoQuery || `${tpl.manufacturer || ''} ${tpl.name || tpl.label || ''}`).replace(/\s+/g, ' ').trim();
+  if (query.length < 2) {
+    showToast('Zadaj hľadaný výraz alebo názov šablóny.', true);
+    return;
+  }
+  showToast(`Hľadám obrázok pre „${query}“…`);
+  try {
+    const idToken = await user.getIdToken();
+    const resp = await fetch(`/api/image-search?q=${encodeURIComponent(query)}`, {
+      headers: { Authorization: `Bearer ${idToken}` }
+    });
+    const data = await resp.json().catch(() => ({}));
+    const candidates = Array.isArray(data?.results) ? data.results.slice(0, 3) : [];
+    for (const c of candidates) {
+      const imgResp = await fetch('/api/fetch-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ url: c.imageUrl || c.thumbUrl })
+      });
+      if (!imgResp.ok) continue;
+      const imgData = await imgResp.json().catch(() => ({}));
+      if (!imgData?.dataUrl) continue;
+      const compressed = await compressImageDataUrl(imgData.dataUrl, 640, 0.78);
+      if (applyToModal) {
+        updateTplModalPhotoPreview(compressed.dataUrl);
+        showToast('Obrázok z webu bol načítaný — klikni Uložiť šablónu.');
+      } else {
+        await saveCatalogTemplateDoc({ ...tpl, photo: compressed.dataUrl }, tpl.id);
+        showToast(`Obrázok z webu priradený k šablóne „${tpl.label}“.`);
+      }
+      return;
+    }
+    showToast('Nepodarilo sa nájsť vhodný obrázok.', true);
+  } catch {
+    showToast('Chyba pri hľadaní obrázka.', true);
+  }
+}
+
+function renderCatalogView(container, summary) {
+  summary.textContent = 'Katalóg — úprava šablón a predvolieb pre záložku Pridať';
+  const section = state.catalogSection || 'templates';
+
+  const tabsHtml = CATALOG_SECTIONS.map(
+    (s) => `<button type="button" class="catalog-tab-btn${section === s.id ? ' active' : ''}" data-cat-sec="${s.id}">${escapeHtml(s.label)}</button>`
+  ).join('');
+
+  let bodyHtml = '';
+  if (section === 'templates') {
+    const cat = state.catalogTplCategory || 'skrutka';
+    const templates = mergeCatalogTemplates(cat, state.catalogDocs);
+    const catPills = ITEM_CATEGORIES.map(
+      (c) => `<button type="button" class="preset-chip${cat === c.id ? ' active' : ''}" data-cat-tpl-filter="${c.id}">${escapeHtml(c.label)}</button>`
+    ).join('');
+
+    const cardsHtml = templates.map((t) => {
+      const specs = [t.manufacturer, t.headType, t.driveType, t.material, t.finish].filter(Boolean).join(' · ');
+      const thumbInner = t.photo
+        ? `<img src="${escapeHtml(t.photo)}" alt="${escapeHtml(t.label)}" class="photo-zoomable" data-tpl-zoom="${escapeHtml(t.id)}" loading="lazy" />`
+        : categorySvg(t.category, 26);
+      return `
+        <article class="catalog-tpl-card">
+          <div class="catalog-tpl-top">
+            <div class="catalog-tpl-thumb">${thumbInner}</div>
+            <div class="catalog-tpl-meta">
+              <div class="catalog-tpl-title">${escapeHtml(t.label)}</div>
+              <div class="catalog-tpl-sub">${escapeHtml(specs || t.name || '—')}</div>
+              ${t.photoQuery ? `<div class="catalog-tpl-sub">Web: ${escapeHtml(t.photoQuery)}</div>` : ''}
+            </div>
+          </div>
+          <div class="catalog-tpl-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-tpl-camera="${escapeHtml(t.id)}">Odfotiť</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-tpl-gallery="${escapeHtml(t.id)}">Galéria</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-tpl-web="${escapeHtml(t.id)}">Z webu</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-tpl-edit="${escapeHtml(t.id)}">Upraviť</button>
+            ${t.photo ? `<button type="button" class="btn btn-secondary btn-sm" data-tpl-rm-photo="${escapeHtml(t.id)}" title="Odstrániť fotku">✕ foto</button>` : ''}
+            <button type="button" class="btn btn-secondary btn-sm" data-tpl-del="${escapeHtml(t.id)}" title="Odstrániť šablónu">Zmazať</button>
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    bodyHtml = `
+      <div class="catalog-panel">
+        <div class="catalog-toolbar">
+          <div class="preset-row">${catPills}</div>
+          <button type="button" id="btn-catalog-new-tpl" class="btn btn-primary btn-sm">+ Nová šablóna</button>
+        </div>
+        <div class="catalog-tpl-grid">${cardsHtml || '<p class="helper-text">Žiadne šablóny v tejto kategórii.</p>'}</div>
+      </div>
+    `;
+  } else {
+    const isThread = section === 'threads';
+    const sectionKey = isThread ? `threads_${state.catalogThreadGroup || 'metricke_dlzky'}` : section;
+    const meta = getListSectionMeta(sectionKey);
+    const { values, isOverridden } = getMergedList(sectionKey, state.catalogDocs);
+
+    const threadTabsHtml = isThread
+      ? `<div class="preset-row">${THREAD_PRESET_GROUPS.map(
+          (g) => `<button type="button" class="preset-chip${state.catalogThreadGroup === g.id ? ' active' : ''}" data-cat-thread-grp="${g.id}">${escapeHtml(g.label)}</button>`
+        ).join('')}</div>`
+      : '';
+
+    const pillsHtml = values
+      .map(
+        (v, idx) => `
+          <span class="catalog-value-pill">
+            <span>${escapeHtml(v)}</span>
+            <button type="button" class="catalog-value-del" data-cat-del-idx="${idx}" title="Odstrániť">✕</button>
+          </span>
+        `
+      )
+      .join('');
+
+    bodyHtml = `
+      <div class="catalog-panel">
+        <div class="catalog-toolbar">
+          <strong>${escapeHtml(meta.label)} (${values.length})</strong>
+          ${isOverridden ? `<button type="button" id="btn-catalog-reset-list" class="btn btn-secondary btn-sm">Obnoviť predvolené</button>` : '<span class="helper-text">Predvolené hodnoty</span>'}
+        </div>
+        ${threadTabsHtml}
+        <form id="catalog-list-add-form" class="catalog-list-add">
+          <input id="catalog-list-new-val" type="text" maxlength="80" class="input" placeholder="${escapeHtml(meta.placeholder)}" />
+          <button type="submit" class="btn btn-primary">Pridať</button>
+        </form>
+        <div class="catalog-values-grid">${pillsHtml || '<p class="helper-text">Zoznam je prázdny.</p>'}</div>
+      </div>
+    `;
+  }
+
+  container.innerHTML = `
+    <div class="catalog-wrap">
+      <div class="catalog-header">
+        <h2>Katalóg predvolieb a šablón</h2>
+        <span class="helper-text">Zmeny sa okamžite prejavia na záložke Pridať</span>
+      </div>
+      <div class="catalog-section-tabs">${tabsHtml}</div>
+      ${bodyHtml}
+    </div>
+  `;
+
+  container.querySelectorAll('[data-cat-sec]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.catalogSection = btn.dataset.catSec;
+      renderCatalogView(container, summary);
+    });
+  });
+
+  if (section === 'templates') {
+    const cat = state.catalogTplCategory || 'skrutka';
+    const templates = mergeCatalogTemplates(cat, state.catalogDocs);
+    const findTpl = (id) => templates.find((t) => t.id === id);
+
+    container.querySelectorAll('[data-cat-tpl-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.catalogTplCategory = btn.dataset.catTplFilter;
+        renderCatalogView(container, summary);
+      });
+    });
+    container.querySelector('#btn-catalog-new-tpl')?.addEventListener('click', () => {
+      openCatalogTemplateModal(null, cat);
+    });
+    container.querySelectorAll('[data-tpl-zoom]').forEach((img) => {
+      img.addEventListener('click', () => {
+        const tpl = findTpl(img.dataset.tplZoom);
+        if (tpl?.photo) openPhotoViewer(tpl.photo, tpl.label);
+      });
+    });
+    container.querySelectorAll('[data-tpl-camera]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tpl = findTpl(btn.dataset.tplCamera);
+        if (!tpl) return;
+        catalogPhotoTarget = { mode: 'card', tpl };
+        document.getElementById('catalog-photo-camera').click();
+      });
+    });
+    container.querySelectorAll('[data-tpl-gallery]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tpl = findTpl(btn.dataset.tplGallery);
+        if (!tpl) return;
+        catalogPhotoTarget = { mode: 'card', tpl };
+        document.getElementById('catalog-photo-gallery').click();
+      });
+    });
+    container.querySelectorAll('[data-tpl-web]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tpl = findTpl(btn.dataset.tplWeb);
+        if (tpl) void fetchWebPhotoForTemplate(tpl, { applyToModal: false });
+      });
+    });
+    container.querySelectorAll('[data-tpl-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tpl = findTpl(btn.dataset.tplEdit);
+        if (tpl) openCatalogTemplateModal(tpl, cat);
+      });
+    });
+    container.querySelectorAll('[data-tpl-rm-photo]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const tpl = findTpl(btn.dataset.tplRmPhoto);
+        if (!tpl) return;
+        await saveCatalogTemplateDoc({ ...tpl, photo: '' }, tpl.id);
+        showToast('Fotka šablóny odstránená.');
+      });
+    });
+    container.querySelectorAll('[data-tpl-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const tpl = findTpl(btn.dataset.tplDel);
+        if (!tpl || !state.activeStorageId) return;
+        if (tpl.isBuiltin) {
+          await saveCatalogTemplateDoc({ ...tpl, deleted: true }, tpl.id);
+        } else {
+          await deleteDoc(doc(db, 'storages', state.activeStorageId, 'catalog', tpl.id));
+        }
+        showToast(`Šablóna „${tpl.label}“ odstránená.`);
+      });
+    });
+  } else {
+    const isThread = section === 'threads';
+    const sectionKey = isThread ? `threads_${state.catalogThreadGroup || 'metricke_dlzky'}` : section;
+    const { values } = getMergedList(sectionKey, state.catalogDocs);
+
+    container.querySelectorAll('[data-cat-thread-grp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.catalogThreadGroup = btn.dataset.catThreadGrp;
+        renderCatalogView(container, summary);
+      });
+    });
+    container.querySelector('#btn-catalog-reset-list')?.addEventListener('click', () => {
+      void resetCatalogList(sectionKey);
+    });
+    container.querySelector('#catalog-list-add-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = container.querySelector('#catalog-list-new-val');
+      const val = input?.value.trim() || '';
+      if (!val) return;
+      if (values.some((x) => stripDiacritics(x) === stripDiacritics(val))) {
+        showToast('Táto hodnota už v zozname existuje.', true);
+        return;
+      }
+      await saveCatalogList(sectionKey, [...values, val]);
+      showToast(`Pridané: „${val}“.`);
+    });
+    container.querySelectorAll('[data-cat-del-idx]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const idx = Number(btn.dataset.catDelIdx);
+        const next = values.filter((_, i) => i !== idx);
+        await saveCatalogList(sectionKey, next);
+      });
+    });
+  }
 }
 
 function populateDatalists() {
@@ -3040,13 +3554,80 @@ function bindEvents() {
   });
   document.getElementById('btn-apply-receipt').addEventListener('click', () => void applyReceiptItems());
 
-  ['table', 'boxes', 'cards'].forEach((v) => {
-    document.getElementById(`view-${v}`).addEventListener('click', () => {
+  ['table', 'boxes', 'cards', 'catalog'].forEach((v) => {
+    const btn = document.getElementById(`view-${v}`);
+    if (!btn) return;
+    btn.addEventListener('click', () => {
       state.view = v;
       renderPillsAndSelects();
       renderContent();
       bindPillEvents();
     });
+  });
+
+  document.getElementById('catalog-photo-camera')?.addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) void handleCatalogPhotoFile(f);
+  });
+  document.getElementById('catalog-photo-gallery')?.addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) void handleCatalogPhotoFile(f);
+  });
+  document.getElementById('btn-tpl-camera')?.addEventListener('click', () => {
+    catalogPhotoTarget = { mode: 'modal' };
+    document.getElementById('catalog-photo-camera').click();
+  });
+  document.getElementById('btn-tpl-gallery')?.addEventListener('click', () => {
+    catalogPhotoTarget = { mode: 'modal' };
+    document.getElementById('catalog-photo-gallery').click();
+  });
+  document.getElementById('btn-tpl-web-photo')?.addEventListener('click', () => {
+    void fetchWebPhotoForTemplate(
+      {
+        label: document.getElementById('tpl-field-label').value.trim(),
+        name: document.getElementById('tpl-field-name').value.trim(),
+        manufacturer: document.getElementById('tpl-field-manufacturer').value.trim(),
+        photoQuery: document.getElementById('tpl-field-photo-query').value.trim()
+      },
+      { applyToModal: true }
+    );
+  });
+  document.getElementById('btn-tpl-clear-photo')?.addEventListener('click', () => {
+    updateTplModalPhotoPreview('');
+  });
+  document.getElementById('tpl-photo-preview-img')?.addEventListener('click', () => {
+    const src = document.getElementById('tpl-field-photo')?.value || '';
+    if (src) openPhotoViewer(src, document.getElementById('tpl-field-label')?.value || 'Fotografia šablóny');
+  });
+  document.getElementById('catalog-tpl-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const label = document.getElementById('tpl-field-label').value.trim();
+    if (!label) return;
+    const id = document.getElementById('tpl-field-id').value.trim() || null;
+    await saveCatalogTemplateDoc(
+      {
+        category: document.getElementById('tpl-field-category').value,
+        usage: document.getElementById('tpl-field-usage').value,
+        label,
+        name: document.getElementById('tpl-field-name').value.trim(),
+        headType: document.getElementById('tpl-field-head').value.trim(),
+        driveType: document.getElementById('tpl-field-drive').value.trim(),
+        plugCode: document.getElementById('tpl-field-plug-code').value.trim(),
+        material: document.getElementById('tpl-field-material').value.trim(),
+        finish: document.getElementById('tpl-field-finish').value.trim(),
+        manufacturer: document.getElementById('tpl-field-manufacturer').value.trim(),
+        threadGroup: document.getElementById('tpl-field-thread-group').value,
+        photoQuery: document.getElementById('tpl-field-photo-query').value.trim(),
+        notes: document.getElementById('tpl-field-notes').value.trim(),
+        photo: document.getElementById('tpl-field-photo').value || '',
+        deleted: false
+      },
+      id
+    );
+    closeModal('modal-catalog-template');
+    showToast(`Šablóna „${label}“ uložená.`);
   });
 
   document.getElementById('btn-toggle-filters').addEventListener('click', () => {

@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/icon.svg" />
-  <link rel="stylesheet" href="/src/style.css?v=1.10.1" />
+  <link rel="stylesheet" href="/src/style.css?v=1.11.0" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -99,6 +99,7 @@
             <button id="view-table" type="button" role="tab" aria-selected="true" class="seg-btn active">Tabuľka</button>
             <button id="view-boxes" type="button" role="tab" aria-selected="false" class="seg-btn">Boxy</button>
             <button id="view-cards" type="button" role="tab" aria-selected="false" class="seg-btn">Karty</button>
+            <button id="view-catalog" type="button" role="tab" aria-selected="false" class="seg-btn">Katalóg</button>
           </div>
         </div>
       </div>
@@ -151,7 +152,7 @@
 
     <footer class="app-footer no-print">
       <span>BoxySklad — evidencia spojovacieho materiálu</span>
-      <span class="dim-num">v1.10.1</span>
+      <span class="dim-num">v1.11.0</span>
     </footer>
   </div>
 
@@ -522,9 +523,120 @@
     </div>
   </div>
 
+  <!-- MODAL: Catalog Template Editor -->
+  <div id="modal-catalog-template" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-tpl-title">
+    <div class="modal-sheet modal-lg">
+      <div class="modal-header">
+        <h2 id="modal-tpl-title">Upraviť šablónu</h2>
+        <button type="button" data-close-modal="modal-catalog-template" class="icon-btn" aria-label="Zavrieť">✕</button>
+      </div>
+      <form id="catalog-tpl-form" class="modal-body form-stack">
+        <input type="hidden" id="tpl-field-id" />
+        <input type="hidden" id="tpl-field-is-builtin" />
+        <input type="hidden" id="tpl-field-photo" />
+
+        <div class="ai-scan-box">
+          <div class="ai-scan-head">
+            <span>Fotografia šablóny</span>
+            <span id="tpl-photo-status" class="ai-badge hidden"></span>
+          </div>
+          <div class="ai-scan-actions">
+            <button id="btn-tpl-camera" type="button" class="btn btn-primary btn-sm">Odfotiť</button>
+            <button id="btn-tpl-gallery" type="button" class="btn btn-secondary btn-sm">Vybrať z galérie</button>
+            <button id="btn-tpl-web-photo" type="button" class="btn btn-secondary btn-sm">Nájsť na webe</button>
+            <button id="btn-tpl-clear-photo" type="button" class="btn btn-secondary btn-sm hidden">Odstrániť fotku</button>
+          </div>
+          <div id="tpl-photo-preview-wrap" class="photo-preview-row hidden">
+            <img id="tpl-photo-preview-img" src="" alt="Fotografia šablóny" class="photo-preview-img photo-zoomable" />
+            <div class="photo-preview-meta">
+              <p class="ai-result-note">Táto fotografia sa automaticky priradí po výbere šablóny v okne Pridať.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="tpl-field-category">Druh *</label>
+            <select id="tpl-field-category" required class="input"></select>
+          </div>
+          <div class="field">
+            <label for="tpl-field-usage">Použitie</label>
+            <select id="tpl-field-usage" class="input"></select>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="tpl-field-label">Názov tlačidla šablóny *</label>
+            <input id="tpl-field-label" type="text" required maxlength="80" placeholder="napr. DuoPower (Fischer)" class="input" />
+          </div>
+          <div class="field">
+            <label for="tpl-field-name">Predvolený názov položky</label>
+            <input id="tpl-field-name" type="text" maxlength="120" placeholder="napr. Hmoždinka Fischer DuoPower" class="input" />
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="field">
+            <label for="tpl-field-head">Typ hlavy / golier</label>
+            <input id="tpl-field-head" type="text" list="head-list" maxlength="60" class="input" />
+          </div>
+          <div class="field">
+            <label for="tpl-field-drive">Drážka / kľúč</label>
+            <input id="tpl-field-drive" type="text" list="drive-list" maxlength="40" class="input" />
+          </div>
+          <div class="field">
+            <label for="tpl-field-plug-code">Kód hmoždinky</label>
+            <input id="tpl-field-plug-code" type="text" maxlength="20" placeholder="napr. SX, UX, DuoPower" class="input mono" />
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="field">
+            <label for="tpl-field-material">Materiál</label>
+            <input id="tpl-field-material" type="text" list="material-list" maxlength="60" class="input" />
+          </div>
+          <div class="field">
+            <label for="tpl-field-finish">Povrchová úprava</label>
+            <input id="tpl-field-finish" type="text" list="finish-list" maxlength="60" class="input" />
+          </div>
+          <div class="field">
+            <label for="tpl-field-manufacturer">Výrobca</label>
+            <input id="tpl-field-manufacturer" type="text" list="manufacturer-list" maxlength="60" class="input" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="tpl-field-thread-group">Skupina predvolieb závitu</label>
+            <select id="tpl-field-thread-group" class="input"></select>
+          </div>
+          <div class="field">
+            <label for="tpl-field-photo-query">Hľadaný výraz pre web foto</label>
+            <input id="tpl-field-photo-query" type="text" maxlength="120" placeholder="napr. Fischer DuoPower hmoždinka" class="input" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="tpl-field-notes">Poznámka</label>
+          <textarea id="tpl-field-notes" rows="2" maxlength="500" class="input"></textarea>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" data-close-modal="modal-catalog-template" class="btn btn-secondary">Zrušiť</button>
+          <button type="submit" class="btn btn-primary">Uložiť šablónu</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Hidden inputs for catalog template photo capture/upload -->
+  <input id="catalog-photo-camera" type="file" accept="image/*" capture="environment" class="hidden" />
+  <input id="catalog-photo-gallery" type="file" accept="image/*" class="hidden" />
+
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <div id="print-sheet" class="print-only" aria-hidden="true"></div>
 
-  <script type="module" src="/src/main.js?v=1.10.1"></script>
+  <script type="module" src="/src/main.js?v=1.11.0"></script>
 </body>
 </html>

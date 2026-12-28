@@ -41,6 +41,7 @@ const ALLOWED_STATIC_FILES = new Map([
   ['/src/firebase.js', 'src/firebase.js'],
   ['/src/schema.js', 'src/schema.js'],
   ['/src/csvImport.js', 'src/csvImport.js'],
+  ['/src/catalog.js', 'src/catalog.js'],
   ['/src/main.js', 'src/main.js']
 ]);
 

@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.10.1';
+export const APP_VERSION = '1.11.0';
 
 export const CATEGORIES = [
   { id: 'all', label: 'Všetko' },

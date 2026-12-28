@@ -95,6 +95,51 @@ service cloud.firestore {
         data.updatedAt is number;
     }
 
+    function validCatalogDoc(data) {
+      return data.keys().hasAll(['type', 'createdByUid', 'updatedAt']) &&
+        data.type in ['template', 'list'] &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.updatedAt is number &&
+        (
+          (
+            data.type == 'list' &&
+            data.keys().hasOnly(['type', 'section', 'values', 'createdByUid', 'updatedAt']) &&
+            data.section in [
+              'materials', 'finishes', 'heads', 'plugHeads', 'drives',
+              'manufacturers', 'lengths', 'qtys',
+              'threads_metricke', 'threads_metricke_dlzky', 'threads_drevo',
+              'threads_plech', 'threads_sadrokarton', 'threads_murivo'
+            ] &&
+            data.values is list && data.values.size() <= 120
+          ) ||
+          (
+            data.type == 'template' &&
+            data.keys().hasOnly([
+              'type', 'category', 'label', 'name', 'photoQuery', 'usage',
+              'plugCode', 'manufacturer', 'headType', 'driveType',
+              'material', 'finish', 'threadGroup', 'notes', 'photo',
+              'deleted', 'sortOrder', 'createdByUid', 'updatedAt'
+            ]) &&
+            data.category in ['skrutka', 'matica', 'podlozka', 'hmozdinka', 'ine'] &&
+            data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+            (!('name' in data) || (data.name is string && data.name.size() <= 120)) &&
+            (!('photoQuery' in data) || (data.photoQuery is string && data.photoQuery.size() <= 120)) &&
+            (!('usage' in data) || data.usage in ['', 'drevo', 'metricke', 'plech', 'sadrokarton', 'murivo', 'exterier']) &&
+            (!('plugCode' in data) || (data.plugCode is string && data.plugCode.size() <= 20)) &&
+            (!('manufacturer' in data) || (data.manufacturer is string && data.manufacturer.size() <= 60)) &&
+            (!('headType' in data) || (data.headType is string && data.headType.size() <= 60)) &&
+            (!('driveType' in data) || (data.driveType is string && data.driveType.size() <= 40)) &&
+            (!('material' in data) || (data.material is string && data.material.size() <= 60)) &&
+            (!('finish' in data) || (data.finish is string && data.finish.size() <= 60)) &&
+            (!('threadGroup' in data) || (data.threadGroup is string && data.threadGroup.size() <= 40)) &&
+            (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+            (!('photo' in data) || (data.photo is string && data.photo.size() <= 250000)) &&
+            (!('deleted' in data) || data.deleted is bool) &&
+            (!('sortOrder' in data) || data.sortOrder is number)
+          )
+        );
+    }
+
     match /storages/{storageId} {
       allow read: if isStorageMember(resource.data);
       allow create: if isSignedIn() &&
@@ -127,6 +172,17 @@ service cloud.firestore {
           validItem(request.resource.data) &&
           request.resource.data.createdByUid == resource.data.createdByUid &&
           request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if canAccessStorage(storageId);
+      }
+
+      match /catalog/{docId} {
+        allow read: if canAccessStorage(storageId);
+        allow create: if canAccessStorage(storageId) &&
+          validCatalogDoc(request.resource.data) &&
+          request.resource.data.createdByUid == request.auth.uid;
+        allow update: if canAccessStorage(storageId) &&
+          validCatalogDoc(request.resource.data) &&
+          request.resource.data.createdByUid == resource.data.createdByUid;
         allow delete: if canAccessStorage(storageId);
       }
     }
