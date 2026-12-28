@@ -11,7 +11,7 @@ import {
   stripDiacritics,
   THREAD_PRESET_GROUPS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.13.1';
+} from './schema.js?v=1.14.0';
 
 export const CATALOG_SECTIONS = [
   { id: 'templates', label: 'Šablóny' },
@@ -217,3 +217,232 @@ export function findMatchingTemplateForItem(item, templatesWithPhotos = []) {
   }
   return null;
 }
+
+function extractDriveFamily(driveType) {
+  const d = stripDiacritics(driveType || '').toUpperCase();
+  if (!d) return '';
+  if (d.startsWith('TX') || d.includes('TORX')) return 'TX';
+  if (d.startsWith('PZ') || d.includes('POZI')) return 'PZ';
+  if (d.startsWith('PH')) return 'PH';
+  if (d.includes('IMBUS')) return 'Imbus';
+  if (d.includes('KLUC') || d.includes('HEX')) return 'Kľúč';
+  if (d.includes('PLOCH')) return 'Plochá';
+  return String(driveType || '').trim();
+}
+
+function extractPlugCode(item) {
+  if (!item || item.category !== 'hmozdinka') return '';
+  const hay = `${item.threadSize || ''} ${item.name || ''}`;
+  const m = hay.match(/(?:^|[^a-zA-Z0-9])(DuoPower|SXR|SX|UX|GKM|GK|FUR|GB|HM)(?:$|[^a-zA-Z0-9])/i);
+  if (!m) return '';
+  const raw = m[1];
+  return raw.toLowerCase() === 'duopower' ? 'DuoPower' : raw.toUpperCase();
+}
+
+function inferThreadGroup(item) {
+  const cat = item.category || 'skrutka';
+  const usage = item.usage || '';
+  if (cat === 'hmozdinka') return 'murivo';
+  if (cat === 'matica' || cat === 'podlozka') return 'metricke';
+  if (usage === 'drevo') return 'drevo';
+  if (usage === 'plech') return 'plech';
+  if (usage === 'sadrokarton') return 'sadrokarton';
+  if (usage === 'murivo') return 'murivo';
+  if (usage === 'metricke') return 'metricke_dlzky';
+  if (cat === 'skrutka' && /^M\d/i.test(String(item.threadSize || '').trim())) return 'metricke_dlzky';
+  return 'drevo';
+}
+
+function isCoveredByTemplate(item, templates) {
+  const cat = item.category || '';
+  const sameCat = templates.filter((t) => t.category === cat);
+  if (sameCat.length === 0) return false;
+
+  const itemUsage = stripDiacritics(item.usage || '');
+  const itemHead = stripDiacritics(item.headType || '');
+  const itemDriveFam = stripDiacritics(extractDriveFamily(item.driveType));
+  const itemMat = stripDiacritics(item.material || '');
+  const itemFinish = stripDiacritics(item.finish || '');
+  const itemPlug = stripDiacritics(extractPlugCode(item));
+  const itemMfg = stripDiacritics(item.manufacturer || '');
+
+  for (const tpl of sameCat) {
+    const tplUsage = stripDiacritics(tpl.usage || '');
+    const tplHead = stripDiacritics(tpl.headType || '');
+    const tplDriveFam = stripDiacritics(extractDriveFamily(tpl.driveType));
+    const tplMat = stripDiacritics(tpl.material || '');
+    const tplFinish = stripDiacritics(tpl.finish || '');
+    const tplPlug = stripDiacritics(tpl.plugCode || '');
+    const tplMfg = stripDiacritics(tpl.manufacturer || '');
+
+    if (cat === 'hmozdinka') {
+      if (itemPlug && tplPlug && itemPlug === tplPlug) {
+        if (tplHead && itemHead && tplHead !== itemHead) continue;
+        return true;
+      }
+      if (!itemPlug && tplHead && itemHead && tplHead === itemHead && (!tplPlug)) {
+        return true;
+      }
+      continue;
+    }
+
+    // For screws, nuts, washers, other: compare key technical signature
+    if (tplUsage && itemUsage && tplUsage !== itemUsage) continue;
+    if (itemHead && tplHead !== itemHead) continue;
+    if (itemDriveFam && tplDriveFam !== itemDriveFam) continue;
+    if (itemMat && tplMat && tplMat !== itemMat) continue;
+    if (itemFinish && tplFinish && tplFinish !== itemFinish) continue;
+    if (itemMfg && itemMfg !== 'no name' && tplMfg && tplMfg !== 'no name' && tplMfg !== itemMfg) continue;
+
+    // Require at least 2 concrete matching attributes (or category + head/drive/finish)
+    let matchedFields = 0;
+    if (itemUsage && tplUsage === itemUsage) matchedFields += 1;
+    if (itemHead && tplHead === itemHead) matchedFields += 1;
+    if (itemDriveFam && tplDriveFam === itemDriveFam) matchedFields += 1;
+    if (itemMat && tplMat === itemMat) matchedFields += 1;
+    if (itemFinish && tplFinish === itemFinish) matchedFields += 1;
+    if (matchedFields >= 2) return true;
+  }
+
+  return false;
+}
+
+function buildDefaultCandidateText(group) {
+  const catLabelMap = {
+    skrutka: 'Skrutka',
+    matica: 'Matica',
+    podlozka: 'Podložka',
+    hmozdinka: 'Hmoždinka',
+    ine: 'Položka'
+  };
+  const usageShortMap = {
+    drevo: 'do dreva',
+    metricke: 'metrická',
+    plech: 'do plechu',
+    sadrokarton: 'sadrokartón',
+    murivo: 'do muriva',
+    exterier: 'exteriér'
+  };
+
+  const catWord = catLabelMap[group.category] || 'Položka';
+  const partsLabel = [];
+  if (group.category === 'hmozdinka' && group.plugCode) {
+    partsLabel.push(group.plugCode);
+    if (group.headType) partsLabel.push(group.headType.toLowerCase());
+  } else {
+    if (group.usage && usageShortMap[group.usage]) partsLabel.push(usageShortMap[group.usage]);
+    if (group.headType) partsLabel.push(group.headType.toLowerCase());
+    if (group.driveFamily) partsLabel.push(group.driveFamily);
+    if (group.finish && group.finish !== 'Bez úpravy') {
+      const fShort = group.finish.replace('Zinok ', '').toLowerCase();
+      partsLabel.push(fShort);
+    }
+  }
+
+  let label = partsLabel.join(' ').trim();
+  if (!label) label = group.sampleNames[0] || catWord;
+  label = label.charAt(0).toUpperCase() + label.slice(1);
+  if (label.length > 48) label = label.slice(0, 48).trim();
+
+  const nameParts = [catWord];
+  if (group.plugCode) nameParts.push(group.plugCode);
+  else if (group.usage && usageShortMap[group.usage]) nameParts.push(usageShortMap[group.usage]);
+  if (group.headType) nameParts.push(group.headType.toLowerCase());
+  if (group.driveType) nameParts.push(group.driveType);
+  if (group.finish && group.finish !== 'Bez úpravy') nameParts.push(group.finish.toLowerCase());
+  const name = nameParts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+
+  const queryParts = [
+    group.manufacturer && group.manufacturer !== 'No name' ? group.manufacturer : '',
+    catWord.toLowerCase(),
+    group.plugCode,
+    group.usage && usageShortMap[group.usage] ? usageShortMap[group.usage] : '',
+    group.headType,
+    group.driveFamily,
+    group.finish && group.finish !== 'Bez úpravy' ? group.finish : group.material
+  ].filter(Boolean);
+  const photoQuery = queryParts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+
+  return { label, name, photoQuery };
+}
+
+export function detectMissingCatalogTemplates(items = [], existingTemplates = []) {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const groups = new Map();
+
+  for (const item of items) {
+    if (!item || !item.category) continue;
+    if (isCoveredByTemplate(item, existingTemplates)) continue;
+
+    const category = item.category;
+    const usage = String(item.usage || '').trim();
+    const plugCode = extractPlugCode(item);
+    const headType = String(item.headType || '').trim();
+    const driveType = String(item.driveType || '').trim();
+    const driveFamily = extractDriveFamily(driveType);
+    const material = String(item.material || '').trim();
+    const finish = String(item.finish || '').trim();
+    const rawMfg = String(item.manufacturer || '').trim();
+    const mfgKey = rawMfg && stripDiacritics(rawMfg) !== 'no name' ? rawMfg : '';
+
+    const sig = [
+      category,
+      stripDiacritics(usage),
+      stripDiacritics(plugCode),
+      stripDiacritics(headType),
+      stripDiacritics(driveFamily),
+      stripDiacritics(material),
+      stripDiacritics(finish),
+      stripDiacritics(mfgKey)
+    ].join('|');
+
+    if (!groups.has(sig)) {
+      groups.set(sig, {
+        signature: sig,
+        category,
+        usage,
+        plugCode,
+        headType,
+        driveType: driveType || driveFamily,
+        driveFamily,
+        material,
+        finish,
+        manufacturer: mfgKey || '',
+        threadGroup: inferThreadGroup(item),
+        count: 0,
+        itemIds: [],
+        sampleNames: [],
+        selected: true,
+        aiReason: '',
+        aiRefined: false
+      });
+    }
+
+    const g = groups.get(sig);
+    g.count += 1;
+    if (item.id) g.itemIds.push(item.id);
+    const sample = [item.name, item.threadSize].filter(Boolean).join(' ').trim();
+    if (sample && g.sampleNames.length < 3 && !g.sampleNames.includes(sample)) {
+      g.sampleNames.push(sample);
+    }
+    if (!g.driveType && driveType) g.driveType = driveType;
+  }
+
+  const list = Array.from(groups.values()).map((g) => {
+    const defaults = buildDefaultCandidateText(g);
+    return {
+      ...g,
+      label: defaults.label,
+      name: defaults.name,
+      photoQuery: defaults.photoQuery
+    };
+  });
+
+  list.sort((a, b) => {
+    if (b.count !== a.count) return b.count - a.count;
+    return a.category.localeCompare(b.category);
+  });
+
+  return list;
+}
+

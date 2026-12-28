@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/icon.svg" />
-  <link rel="stylesheet" href="/src/style.css?v=1.13.1" />
+  <link rel="stylesheet" href="/src/style.css?v=1.14.0" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -152,7 +152,7 @@
 
     <footer class="app-footer no-print">
       <span>BoxySklad — evidencia spojovacieho materiálu</span>
-      <span class="dim-num">v1.13.1</span>
+      <span class="dim-num">v1.14.0</span>
     </footer>
   </div>
 
@@ -644,6 +644,35 @@
     </div>
   </div>
 
+  <!-- MODAL: Suggest New Catalog Templates from Inventory -->
+  <div id="modal-catalog-suggest" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-cat-suggest-title">
+    <div class="modal-sheet modal-lg">
+      <div class="modal-header">
+        <h2 id="modal-cat-suggest-title">Návrh nových šablón zo skladu</h2>
+        <button type="button" data-close-modal="modal-catalog-suggest" class="icon-btn" aria-label="Zavrieť">✕</button>
+      </div>
+      <div class="modal-body form-stack">
+        <div class="cat-suggest-toolbar">
+          <span id="cat-suggest-summary" class="helper-text">Analyzujem položky v sklade…</span>
+          <div class="cat-suggest-toolbar-btns">
+            <button id="btn-cat-suggest-ai" type="button" class="btn btn-secondary btn-sm">Vylepšiť názvy cez AI</button>
+            <button id="btn-cat-suggest-toggle-all" type="button" class="btn btn-secondary btn-sm">Zrušiť výber</button>
+          </div>
+        </div>
+        <div id="cat-suggest-status" class="ai-mfg-hint ai-mfg-hint-info hidden"></div>
+        <div id="cat-suggest-list" class="cat-suggest-list"></div>
+        <label class="checkbox-field" style="font-size:12.5px;color:var(--muted)">
+          <input id="cat-suggest-auto-photo" type="checkbox" />
+          <span>Po uložení automaticky dohľadať produktové fotky cez AI</span>
+        </label>
+        <div class="modal-footer">
+          <button id="btn-cat-suggest-save" type="button" class="btn btn-primary" style="margin-right:auto">Uložiť vybrané</button>
+          <button type="button" data-close-modal="modal-catalog-suggest" class="btn btn-secondary">Zavrieť</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Hidden inputs for catalog template photo capture/upload -->
   <input id="catalog-photo-camera" type="file" accept="image/*" capture="environment" class="hidden" />
   <input id="catalog-photo-gallery" type="file" accept="image/*" class="hidden" />
@@ -651,6 +680,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <div id="print-sheet" class="print-only" aria-hidden="true"></div>
 
-  <script type="module" src="/src/main.js?v=1.13.1"></script>
+  <script type="module" src="/src/main.js?v=1.14.0"></script>
 </body>
 </html>

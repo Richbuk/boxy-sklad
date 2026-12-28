@@ -1253,6 +1253,132 @@ Vráť JSON podľa schémy:
   });
 }
 
+const CATALOG_SUGGEST_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    suggestions: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          index: { type: 'INTEGER' },
+          label: { type: 'STRING' },
+          name: { type: 'STRING' },
+          photoQuery: { type: 'STRING' },
+          skip: { type: 'BOOLEAN' },
+          reason: { type: 'STRING' }
+        },
+        required: ['index', 'label', 'name', 'photoQuery', 'skip', 'reason']
+      }
+    }
+  },
+  required: ['suggestions']
+};
+
+async function handleCatalogSuggestTemplates(req, res) {
+  const uid = await verifyFirebaseIdToken(req.headers.authorization);
+  if (!uid) {
+    sendJson(res, 401, { error: 'Pre AI vylepšenie návrhov sa najprv prihlás.' });
+    return;
+  }
+  if (!checkRateLimit(uid)) {
+    sendJson(res, 429, { error: 'Príliš veľa požiadaviek. Skús o minútu.' });
+    return;
+  }
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    sendJson(res, 503, { error: 'AI služba nie je nakonfigurovaná (chýba GEMINI_API_KEY).' });
+    return;
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(req, 512 * 1024);
+  } catch (err) {
+    sendJson(res, err.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400, { error: 'Neplatná požiadavka.' });
+    return;
+  }
+
+  const rawCandidates = Array.isArray(body?.candidates) ? body.candidates.slice(0, 30) : [];
+  if (rawCandidates.length === 0) {
+    sendJson(res, 400, { error: 'Chýbajú návrhy šablón na vylepšenie.' });
+    return;
+  }
+
+  const existingLabels = Array.isArray(body?.existingLabels)
+    ? body.existingLabels.slice(0, 80).map((s) => String(s || '').trim().slice(0, 60)).filter(Boolean)
+    : [];
+
+  const summaryLines = rawCandidates.map((c, idx) => {
+    const specs = [
+      `kategória=${String(c.category || '').slice(0, 20)}`,
+      c.usage ? `použitie=${String(c.usage).slice(0, 20)}` : '',
+      c.plugCode ? `kód=${String(c.plugCode).slice(0, 20)}` : '',
+      c.headType ? `hlava=${String(c.headType).slice(0, 40)}` : '',
+      c.driveType ? `drážka=${String(c.driveType).slice(0, 30)}` : '',
+      c.material ? `materiál=${String(c.material).slice(0, 40)}` : '',
+      c.finish ? `povrch=${String(c.finish).slice(0, 40)}` : '',
+      c.manufacturer ? `výrobca=${String(c.manufacturer).slice(0, 40)}` : '',
+      `počet=${Number(c.count) || 1}`
+    ].filter(Boolean).join(', ');
+    const samples = Array.isArray(c.sampleNames)
+      ? c.sampleNames.slice(0, 3).map((s) => `"${String(s || '').slice(0, 80)}"`).join('; ')
+      : '';
+    return `#${idx}: ${specs} | ukážky: ${samples}`;
+  }).join('\n');
+
+  const prompt = `Si špecialista na katalóg spojovacieho materiálu (skrutky, vruty, matice, podložky, hmoždinky).
+Máš zoznam návrhov nových katalógových šablón vytvorených z existujúcich záznamov v sklade.
+Vylepši ich tak, aby boli stručné, jednotné a použiteľné ako tlačidlá/šablóny v slovenskej aplikácii.
+
+EXISTUJÚCE ŠABLÓNY V KATALÓGU (vyhni sa duplicitným názvom):
+${existingLabels.join(', ') || '—'}
+
+KANDIDÁTI NA VYLEPŠENIE:
+${summaryLines}
+
+PRAVIDLÁ:
+- Pre každý riadok #index vráť presne jednu položku so zhodným "index".
+- label: veľmi krátky slovenský názov tlačidla (2–4 slová, bez rozmerov ako M6 alebo 4×40 a bez počtu kusov).
+- name: čistý slovenský názov položky (bez konkrétnej dĺžky/priemeru, ale môže obsahovať typ hlavy, drážku alebo DIN kód).
+- photoQuery: krátky výraz (3–6 slov) pre vyhľadanie čistej produktovej fotky na webe (môže byť po slovensky/nemecky/anglicky s DIN alebo značkou).
+- skip: true iba ak ide očividne o duplicitu existujúcej šablóny alebo nezmyselný záznam; inak false.
+- reason: veľmi krátka poznámka po slovensky (max 10 slov), prečo bol názov upravený alebo preskočený.`;
+
+  try {
+    const result = await callGeminiParts({
+      apiKey,
+      parts: [{ text: prompt }],
+      responseSchema: CATALOG_SUGGEST_SCHEMA,
+      temperature: 0.15,
+      timeoutMs: 9500
+    });
+
+    const suggestions = Array.isArray(result.parsed?.suggestions)
+      ? result.parsed.suggestions
+          .map((s) => ({
+            index: Number(s.index),
+            label: String(s.label || '').trim().slice(0, 80),
+            name: String(s.name || '').trim().slice(0, 120),
+            photoQuery: String(s.photoQuery || '').trim().slice(0, 120),
+            skip: Boolean(s.skip),
+            reason: String(s.reason || '').trim().slice(0, 120)
+          }))
+          .filter((s) => Number.isInteger(s.index) && s.index >= 0 && s.index < rawCandidates.length)
+      : [];
+
+    sendJson(res, 200, {
+      suggestions,
+      modelUsed: result.modelUsed || '',
+      elapsedMs: result.elapsedMs || 0
+    });
+  } catch (err) {
+    sendJson(res, 502, {
+      error: `AI vylepšenie návrhov zlyhalo: ${err instanceof Error ? err.message : 'neznáma chyba'}`
+    });
+  }
+}
+
 function setCommonHeaders(res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -1286,6 +1412,11 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === '/api/catalog-image-find' && req.method === 'POST') {
     await handleCatalogImageFind(req, res);
+    return;
+  }
+
+  if (pathname === '/api/catalog-suggest-templates' && req.method === 'POST') {
+    await handleCatalogSuggestTemplates(req, res);
     return;
   }
 

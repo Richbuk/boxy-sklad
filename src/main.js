@@ -20,20 +20,21 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.13.1';
+} from './firebase.js?v=1.14.0';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.13.1';
+} from './csvImport.js?v=1.14.0';
 import {
   CATALOG_SECTIONS,
+  detectMissingCatalogTemplates,
   findMatchingTemplateForItem,
   getDefaultList,
   getListSectionMeta,
   getMergedList,
   makeBuiltinTemplateId,
   mergeCatalogTemplates
-} from './catalog.js?v=1.13.1';
+} from './catalog.js?v=1.14.0';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -70,7 +71,7 @@ import {
   THREAD_PRESETS,
   USAGE_OPTIONS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.13.1';
+} from './schema.js?v=1.14.0';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -3143,6 +3144,328 @@ async function syncCatalogPhotosToItems(btnEl = null) {
   }
 }
 
+let catSuggestItems = [];
+
+function setCatSuggestStatus(text, tone = 'info') {
+  const el = document.getElementById('cat-suggest-status');
+  if (!el) return;
+  if (!text) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+  el.textContent = text;
+  el.className = `ai-mfg-hint ai-mfg-hint-${tone}`;
+}
+
+function updateCatSuggestButtons() {
+  const toggleBtn = document.getElementById('btn-cat-suggest-toggle-all');
+  const saveBtn = document.getElementById('btn-cat-suggest-save');
+  const selectedCount = catSuggestItems.filter((c) => c.selected).length;
+  const allSelected = catSuggestItems.length > 0 && selectedCount === catSuggestItems.length;
+  if (toggleBtn) toggleBtn.textContent = allSelected ? 'Zrušiť výber' : 'Vybrať všetky';
+  if (saveBtn) {
+    saveBtn.disabled = selectedCount === 0;
+    saveBtn.textContent = selectedCount > 0 ? `Uložiť vybrané (${selectedCount})` : 'Uložiť vybrané';
+  }
+}
+
+function renderCatalogSuggestList() {
+  const listEl = document.getElementById('cat-suggest-list');
+  const summaryEl = document.getElementById('cat-suggest-summary');
+  if (!listEl) return;
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      catSuggestItems.length > 0
+        ? `Nájdených ${catSuggestItems.length} ${catSuggestItems.length === 1 ? 'návrh' : catSuggestItems.length < 5 ? 'návrhy' : 'návrhov'} bez zhody v katalógu`
+        : 'Všetky typy položiek zo skladu už majú v katalógu svoju šablónu.';
+  }
+
+  if (catSuggestItems.length === 0) {
+    listEl.innerHTML = '<p class="helper-text">Žiadne chýbajúce šablóny — katalóg je aktuálny.</p>';
+    updateCatSuggestButtons();
+    return;
+  }
+
+  listEl.innerHTML = catSuggestItems
+    .map((c, idx) => {
+      const catLabel = getCategoryLabel(c.category);
+      const countTxt = `${c.count} ${c.count === 1 ? 'položka' : c.count < 5 ? 'položky' : 'položiek'}`;
+      const specs = [c.manufacturer, c.plugCode, c.headType, c.driveType, c.material, c.finish]
+        .filter(Boolean)
+        .join(' · ');
+      const samples = (c.sampleNames || []).join(', ');
+      return `
+        <div class="cat-suggest-card${c.selected ? '' : ' skipped'}" data-suggest-idx="${idx}">
+          <div class="cat-suggest-head">
+            <label>
+              <input type="checkbox" data-suggest-check="${idx}" ${c.selected ? 'checked' : ''} />
+              <span>${escapeHtml(catLabel)}</span>
+            </label>
+            <span class="cat-suggest-badge count">${escapeHtml(countTxt)}</span>
+            ${c.aiRefined ? '<span class="cat-suggest-badge ai">AI upravené</span>' : ''}
+          </div>
+          <div class="cat-suggest-grid">
+            <label class="cat-suggest-field">
+              <span>Názov tlačidla (katalóg)</span>
+              <input type="text" class="input" maxlength="80" data-suggest-label="${idx}" value="${escapeHtml(c.label)}" />
+            </label>
+            <label class="cat-suggest-field">
+              <span>Celý názov položky</span>
+              <input type="text" class="input" maxlength="120" data-suggest-name="${idx}" value="${escapeHtml(c.name)}" />
+            </label>
+            <label class="cat-suggest-field">
+              <span>Výraz pre hľadanie fotky</span>
+              <input type="text" class="input" maxlength="120" data-suggest-query="${idx}" value="${escapeHtml(c.photoQuery)}" />
+            </label>
+          </div>
+          <div class="cat-suggest-meta">
+            ${specs ? `<div><strong>Parametre:</strong> ${escapeHtml(specs)}</div>` : ''}
+            ${samples ? `<div><strong>Ukážky:</strong> ${escapeHtml(samples)}</div>` : ''}
+          </div>
+          ${c.aiReason ? `<div class="cat-suggest-reason">AI: ${escapeHtml(c.aiReason)}</div>` : ''}
+        </div>
+      `;
+    })
+    .join('');
+
+  listEl.querySelectorAll('[data-suggest-check]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const idx = Number(cb.dataset.suggestCheck);
+      if (!catSuggestItems[idx]) return;
+      catSuggestItems[idx].selected = cb.checked;
+      cb.closest('.cat-suggest-card')?.classList.toggle('skipped', !cb.checked);
+      updateCatSuggestButtons();
+    });
+  });
+  listEl.querySelectorAll('[data-suggest-label]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const idx = Number(inp.dataset.suggestLabel);
+      if (catSuggestItems[idx]) catSuggestItems[idx].label = inp.value;
+    });
+  });
+  listEl.querySelectorAll('[data-suggest-name]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const idx = Number(inp.dataset.suggestName);
+      if (catSuggestItems[idx]) catSuggestItems[idx].name = inp.value;
+    });
+  });
+  listEl.querySelectorAll('[data-suggest-query]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const idx = Number(inp.dataset.suggestQuery);
+      if (catSuggestItems[idx]) catSuggestItems[idx].photoQuery = inp.value;
+    });
+  });
+
+  updateCatSuggestButtons();
+}
+
+function openCatalogSuggestModal() {
+  if (!state.items || state.items.length === 0) {
+    showToast('V sklade zatiaľ nie sú žiadne položky na analýzu.', true);
+    return;
+  }
+  const allTemplates = ITEM_CATEGORIES.flatMap((c) => mergeCatalogTemplates(c.id, state.catalogDocs));
+  catSuggestItems = detectMissingCatalogTemplates(state.items, allTemplates);
+  const autoPhotoEl = document.getElementById('cat-suggest-auto-photo');
+  if (autoPhotoEl) autoPhotoEl.checked = false;
+  setCatSuggestStatus(
+    catSuggestItems.length > 0
+      ? 'Skontroluj alebo uprav navrhované šablóny. Voliteľne môžeš názvy a výrazy pre fotky zjednotiť cez AI.'
+      : '',
+    'info'
+  );
+  const aiBtn = document.getElementById('btn-cat-suggest-ai');
+  if (aiBtn) aiBtn.disabled = catSuggestItems.length === 0;
+  renderCatalogSuggestList();
+  dismissMobileKeyboard();
+  openModal('modal-catalog-suggest');
+}
+
+async function runCatalogSuggestAiRefine() {
+  if (catSuggestItems.length === 0) return;
+  const user = await requireSignedIn();
+  if (!user) return;
+  const aiBtn = document.getElementById('btn-cat-suggest-ai');
+  if (aiBtn) aiBtn.disabled = true;
+  setCatSuggestStatus('AI zjednocuje názvy šablón a výrazy pre vyhľadávanie fotiek…', 'info');
+
+  try {
+    const idToken = await user.getIdToken();
+    const existingLabels = ITEM_CATEGORIES.flatMap((c) =>
+      mergeCatalogTemplates(c.id, state.catalogDocs).map((t) => t.label || t.name || '')
+    ).filter(Boolean);
+
+    const resp = await fetch('/api/catalog-suggest-templates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({
+        candidates: catSuggestItems.slice(0, 30).map((c) => ({
+          category: c.category,
+          usage: c.usage,
+          plugCode: c.plugCode,
+          headType: c.headType,
+          driveType: c.driveType,
+          material: c.material,
+          finish: c.finish,
+          manufacturer: c.manufacturer,
+          count: c.count,
+          sampleNames: c.sampleNames
+        })),
+        existingLabels
+      })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      setCatSuggestStatus(data?.error || 'AI vylepšenie návrhov zlyhalo.', 'warn');
+      return;
+    }
+
+    const list = Array.isArray(data?.suggestions) ? data.suggestions : [];
+    let updatedCount = 0;
+    let skippedCount = 0;
+    for (const s of list) {
+      const target = catSuggestItems[s.index];
+      if (!target) continue;
+      if (s.label) target.label = s.label;
+      if (s.name) target.name = s.name;
+      if (s.photoQuery) target.photoQuery = s.photoQuery;
+      if (s.reason) target.aiReason = s.reason;
+      target.aiRefined = true;
+      if (s.skip) {
+        target.selected = false;
+        skippedCount += 1;
+      }
+      updatedCount += 1;
+    }
+    renderCatalogSuggestList();
+    setCatSuggestStatus(
+      `AI vylepšilo ${updatedCount} ${updatedCount === 1 ? 'návrh' : updatedCount < 5 ? 'návrhy' : 'návrhov'}${skippedCount > 0 ? ` (${skippedCount} odporúča preskočiť)` : ''}. Model: ${data.modelUsed || 'Gemini'}.`,
+      'ok'
+    );
+  } catch {
+    setCatSuggestStatus('Chyba pripojenia pri AI vylepšení návrhov.', 'warn');
+  } finally {
+    if (aiBtn) aiBtn.disabled = catSuggestItems.length === 0;
+  }
+}
+
+async function fetchBestAiPhotoDataUrl(tplData, idToken) {
+  const resp = await fetch('/api/catalog-image-find', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify({ ...tplData, skipAiQuery: false })
+  });
+  if (!resp.ok) return null;
+  const data = await resp.json().catch(() => ({}));
+  const items = Array.isArray(data?.results) ? data.results : [];
+  const bestIdx = typeof data?.recommendedIndex === 'number' ? data.recommendedIndex : -1;
+  const best = bestIdx >= 0 ? items[bestIdx] : items[0];
+  if (!best?.imageUrl) return null;
+
+  const fetchResp = await fetch('/api/fetch-image', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify({ url: best.imageUrl })
+  });
+  if (!fetchResp.ok) return null;
+  const imgData = await fetchResp.json().catch(() => ({}));
+  if (!imgData?.dataUrl) return null;
+  return {
+    dataUrl: imgData.dataUrl,
+    recommendedQuery: String(data?.recommendedQuery || tplData.photoQuery || '').trim()
+  };
+}
+
+async function saveSelectedCatalogSuggestions() {
+  const selected = catSuggestItems.filter((c) => c.selected && String(c.label || '').trim());
+  if (selected.length === 0) {
+    showToast('Vyber aspoň jednu šablónu s názvom.', true);
+    return;
+  }
+  const user = await requireSignedIn();
+  if (!user || !state.activeStorageId) return;
+
+  const autoPhoto = Boolean(document.getElementById('cat-suggest-auto-photo')?.checked);
+  const saveBtn = document.getElementById('btn-cat-suggest-save');
+  const aiBtn = document.getElementById('btn-cat-suggest-ai');
+  if (saveBtn) saveBtn.disabled = true;
+  if (aiBtn) aiBtn.disabled = true;
+
+  let savedCount = 0;
+  let photoCount = 0;
+  let idToken = '';
+  if (autoPhoto) {
+    try {
+      idToken = await user.getIdToken();
+    } catch {
+      idToken = '';
+    }
+  }
+
+  try {
+    for (let i = 0; i < selected.length; i++) {
+      const c = selected[i];
+      setCatSuggestStatus(
+        autoPhoto
+          ? `Ukladám a hľadám fotku (${i + 1}/${selected.length}): ${c.label}…`
+          : `Ukladám šablónu (${i + 1}/${selected.length}): ${c.label}…`,
+        'info'
+      );
+
+      let photo = '';
+      let photoQuery = String(c.photoQuery || '').trim();
+      const tplPayload = {
+        category: c.category,
+        label: String(c.label || '').trim(),
+        name: String(c.name || c.label || '').trim(),
+        photoQuery,
+        usage: c.usage || '',
+        plugCode: c.plugCode || '',
+        manufacturer: c.manufacturer || '',
+        headType: c.headType || '',
+        driveType: c.driveType || '',
+        material: c.material || '',
+        finish: c.finish || '',
+        threadGroup: c.threadGroup || '',
+        notes: c.aiReason ? `Vytvorené zo skladu (AI: ${c.aiReason})` : 'Vytvorené z analýzy skladu',
+        photo: '',
+        sortOrder: 60 + i
+      };
+
+      if (autoPhoto && idToken) {
+        try {
+          const found = await fetchBestAiPhotoDataUrl(tplPayload, idToken);
+          if (found?.dataUrl) {
+            photo = found.dataUrl;
+            if (found.recommendedQuery) photoQuery = found.recommendedQuery;
+            photoCount += 1;
+          }
+        } catch {
+          // continue saving template without photo
+        }
+      }
+
+      tplPayload.photo = photo;
+      tplPayload.photoQuery = photoQuery;
+      await saveCatalogTemplateDoc(tplPayload);
+      savedCount += 1;
+    }
+
+    closeModal('modal-catalog-suggest');
+    const photoMsg = autoPhoto ? `, fotky priradené k ${photoCount}` : '';
+    showToast(`Pridaných ${savedCount} ${savedCount === 1 ? 'šablóna' : savedCount < 5 ? 'šablóny' : 'šablón'} do katalógu${photoMsg}.`);
+  } catch (err) {
+    setCatSuggestStatus(err?.message || 'Ukladanie šablón zlyhalo.', 'warn');
+    showToast('Ukladanie šablón zlyhalo.', true);
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+    if (aiBtn) aiBtn.disabled = false;
+    updateCatSuggestButtons();
+  }
+}
+
 function renderCatalogView(container, summary) {
   summary.textContent = 'Katalóg — úprava šablón a predvolieb pre záložku Pridať';
   const section = state.catalogSection || 'templates';
@@ -3241,12 +3564,19 @@ function renderCatalogView(container, summary) {
           <h2>Katalóg predvolieb a šablón</h2>
           <span class="helper-text">Zmeny sa okamžite prejavia na záložke Pridať</span>
         </div>
-        <button type="button" id="btn-catalog-sync-photos" class="btn btn-secondary btn-sm">Synchronizovať fotky do položiek</button>
+        <div class="catalog-header-actions">
+          <button type="button" id="btn-catalog-suggest-tpl" class="btn btn-primary btn-sm">Navrhnúť šablóny zo skladu</button>
+          <button type="button" id="btn-catalog-sync-photos" class="btn btn-secondary btn-sm">Synchronizovať fotky do položiek</button>
+        </div>
       </div>
       <div class="catalog-section-tabs">${tabsHtml}</div>
       ${bodyHtml}
     </div>
   `;
+
+  container.querySelector('#btn-catalog-suggest-tpl')?.addEventListener('click', () => {
+    openCatalogSuggestModal();
+  });
 
   container.querySelector('#btn-catalog-sync-photos')?.addEventListener('click', (e) => {
     void syncCatalogPhotosToItems(e.currentTarget);
@@ -3853,6 +4183,21 @@ function bindEvents() {
       dismissMobileKeyboard();
       void runCatalogAiImageSearch({ skipAiQuery: true });
     }
+  });
+  document.getElementById('btn-cat-suggest-ai')?.addEventListener('click', () => {
+    dismissMobileKeyboard();
+    void runCatalogSuggestAiRefine();
+  });
+  document.getElementById('btn-cat-suggest-toggle-all')?.addEventListener('click', () => {
+    const allSelected = catSuggestItems.length > 0 && catSuggestItems.every((c) => c.selected);
+    catSuggestItems.forEach((c) => {
+      c.selected = !allSelected;
+    });
+    renderCatalogSuggestList();
+  });
+  document.getElementById('btn-cat-suggest-save')?.addEventListener('click', () => {
+    dismissMobileKeyboard();
+    void saveSelectedCatalogSuggestions();
   });
   document.getElementById('tpl-photo-preview-img')?.addEventListener('click', () => {
     const src = document.getElementById('tpl-field-photo')?.value || '';
