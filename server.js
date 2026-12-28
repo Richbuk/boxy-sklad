@@ -303,7 +303,8 @@ const IDENTIFY_SCHEMA = {
     },
     usage: {
       type: 'STRING',
-      enum: ['', 'drevo', 'metricke', 'plech', 'sadrokarton', 'murivo', 'exterier']
+      nullable: true,
+      enum: ['drevo', 'metricke', 'plech', 'sadrokarton', 'murivo', 'exterier']
     },
     name: { type: 'STRING' },
     threadSize: { type: 'STRING' },
@@ -321,7 +322,6 @@ const IDENTIFY_SCHEMA = {
   },
   required: [
     'category',
-    'usage',
     'name',
     'threadSize',
     'diameterMm',
