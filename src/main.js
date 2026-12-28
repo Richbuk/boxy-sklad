@@ -20,7 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.5.2';
+} from './firebase.js?v=1.6.0';
+import {
+  buildTemplateCsv,
+  parseAndValidateImport
+} from './csvImport.js?v=1.6.0';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -50,7 +54,7 @@ import {
   THREAD_PRESET_GROUPS,
   THREAD_PRESETS,
   USAGE_OPTIONS
-} from './schema.js?v=1.5.2';
+} from './schema.js?v=1.6.0';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -91,6 +95,7 @@ const state = {
   currentPhoto: '',
   currentAiImage: null,
   receiptItems: [],
+  csvImportPlan: null,
   lastError: null
 };
 
@@ -1671,6 +1676,285 @@ function exportCsv() {
   showToast('Tabuľka CSV bola exportovaná.');
 }
 
+function downloadCsvTemplate() {
+  const csv = buildTemplateCsv(';');
+  downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'boxy-sklad-sablona.csv');
+  showToast('Šablóna .csv (Excel / Numbers) bola stiahnutá.');
+}
+
+function resetCsvImportModal() {
+  state.csvImportPlan = null;
+  const textarea = document.getElementById('csv-paste-input');
+  const badge = document.getElementById('csv-delimiter-badge');
+  const preview = document.getElementById('csv-preview-section');
+  const clearBtn = document.getElementById('btn-csv-clear');
+  const progress = document.getElementById('csv-import-progress');
+  const errBtn = document.getElementById('btn-csv-export-errors');
+  if (textarea) textarea.value = '';
+  if (badge) badge.textContent = '';
+  if (preview) preview.classList.add('hidden');
+  if (clearBtn) clearBtn.classList.add('hidden');
+  if (progress) {
+    progress.textContent = '';
+    progress.classList.add('hidden');
+  }
+  if (errBtn) errBtn.classList.add('hidden');
+}
+
+async function openCsvImportModal() {
+  if (!(await requireSignedIn())) return;
+  closeModal('modal-export');
+  resetCsvImportModal();
+  openModal('modal-csv-import');
+}
+
+function analyzeCsvInput(rawText) {
+  const text = (rawText ?? document.getElementById('csv-paste-input').value).trim();
+  if (!text) {
+    showToast('Nahraj .csv súbor alebo vlož riadky z Excelu / Numbers.', true);
+    return;
+  }
+  const plan = parseAndValidateImport(text, state.boxes, state.items);
+  if (plan.errors.length > 0) {
+    showToast(plan.errors[0], true);
+    return;
+  }
+  state.csvImportPlan = plan;
+  document.getElementById('csv-delimiter-badge').textContent = `Detegovaný formát: ${plan.delimiterLabel} · ${plan.rows.length} riadkov`;
+  document.getElementById('btn-csv-clear').classList.remove('hidden');
+  document.getElementById('csv-preview-section').classList.remove('hidden');
+  renderCsvImportPreview();
+}
+
+function renderCsvImportPreview() {
+  const plan = state.csvImportPlan;
+  if (!plan) return;
+  const rows = plan.rows;
+  const errRows = rows.filter((r) => r.status === 'error');
+  const dupRows = rows.filter((r) => r.isDuplicate && r.status !== 'error');
+  const toCreate = rows.filter((r) => r.status !== 'error' && (!r.isDuplicate || r.dupAction === 'create'));
+  const toMerge = rows.filter((r) => r.status !== 'error' && r.isDuplicate && r.dupAction === 'merge' && r.dupMatchId);
+  const toSkip = rows.filter((r) => r.status !== 'error' && r.isDuplicate && r.dupAction === 'skip');
+  const totalQty = [...toCreate, ...toMerge].reduce((s, r) => s + (Number(r.data.qty) || 0), 0);
+
+  document.getElementById('csv-summary-bar').innerHTML = [
+    `<span class="imp-badge imp-badge-ok">Nových: ${toCreate.length}</span>`,
+    toMerge.length > 0 ? `<span class="imp-badge imp-badge-new-box">Pripočítať ks: ${toMerge.length}</span>` : '',
+    dupRows.length > 0 ? `<span class="imp-badge imp-badge-dup">Duplicít na kontrolu: ${dupRows.length}</span>` : '',
+    toSkip.length > 0 ? `<span class="subtitle">Preskočiť: ${toSkip.length}</span>` : '',
+    plan.missingBoxes.length > 0 ? `<span class="imp-badge imp-badge-new-box">Nových boxov: ${plan.missingBoxes.length}</span>` : '',
+    errRows.length > 0 ? `<span class="imp-badge imp-badge-err">Chýb: ${errRows.length}</span>` : '',
+    `<span class="subtitle dim-num" style="margin-left:auto">Spolu na zápis: <strong>${totalQty} ks</strong></span>`
+  ].filter(Boolean).join('');
+
+  document.getElementById('csv-dup-bulk-bar').classList.toggle('hidden', dupRows.length === 0);
+  document.getElementById('btn-csv-export-errors').classList.toggle('hidden', errRows.length === 0);
+
+  const execBtn = document.getElementById('btn-csv-execute');
+  const totalOps = toCreate.length + toMerge.length;
+  execBtn.disabled = totalOps === 0;
+  execBtn.textContent = totalOps > 0 ? `Importovať (${totalOps} pol. · ${totalQty} ks)` : 'Žiadne položky na import';
+
+  const body = document.getElementById('csv-preview-body');
+  const visibleRows = rows.slice(0, 250);
+  body.innerHTML = visibleRows.map((r) => {
+    const rowCls = r.status === 'error'
+      ? 'imp-error'
+      : r.isDuplicate
+        ? 'imp-duplicate'
+        : r.isNewBox
+          ? 'imp-new-box'
+          : 'imp-ok';
+
+    let badgeHtml = '<span class="imp-badge imp-badge-ok">OK</span>';
+    if (r.status === 'error') {
+      badgeHtml = '<span class="imp-badge imp-badge-err">Chyba</span>';
+    } else if (r.isDuplicate) {
+      badgeHtml = r.dupSource === 'catalog'
+        ? `<span class="imp-badge imp-badge-dup" title="Zhoda s položkou v sklade">Duplicita (sklad)</span>`
+        : `<span class="imp-badge imp-badge-dup" title="Duplicitný riadok v súbore (r. ${r.dupMatchLine})">Duplicita (r. ${r.dupMatchLine})</span>`;
+    } else if (r.isNewBox) {
+      badgeHtml = '<span class="imp-badge imp-badge-new-box">Nový box</span>';
+    }
+
+    let actionHtml = '—';
+    if (r.status === 'error') {
+      actionHtml = `<span style="color:#991b1b">${escapeHtml(r.reasons.join('; '))}</span>`;
+    } else if (r.isDuplicate) {
+      const canMerge = Boolean(r.dupMatchId);
+      const matchHint = r.dupMatchQty != null ? ` (v sklade: ${r.dupMatchQty} ks)` : '';
+      actionHtml = `
+        <select class="dup-action-select" data-dup-row="${escapeHtml(r.id)}" aria-label="Akcia pre duplicitu na riadku ${r.lineNo}">
+          <option value="skip" ${r.dupAction === 'skip' ? 'selected' : ''}>Preskočiť</option>
+          ${canMerge ? `<option value="merge" ${r.dupAction === 'merge' ? 'selected' : ''}>Pripočítať +${r.data.qty} ks${matchHint}</option>` : ''}
+          <option value="create" ${r.dupAction === 'create' ? 'selected' : ''}>Vytvoriť ako novú</option>
+        </select>
+      `;
+    } else if (r.isNewBox) {
+      actionHtml = `<span class="subtitle">Box „${escapeHtml(r.data.boxCode)}“</span>`;
+    }
+
+    return `
+      <tr class="${rowCls}">
+        <td class="dim-num">${r.lineNo}</td>
+        <td>${badgeHtml}</td>
+        <td class="mono">${escapeHtml(r.data.boxCode || '—')}</td>
+        <td>
+          <strong>${escapeHtml(r.data.name || '—')}</strong>
+          <div class="subtitle">${escapeHtml(r.categoryLabel)}${r.data.material ? ` · ${escapeHtml(r.data.material)}` : ''}</div>
+        </td>
+        <td class="mono">${escapeHtml(r.data.threadSize || (r.data.diameterMm ? `Ø${r.data.diameterMm}` : '—'))}</td>
+        <td class="dim-num"><strong>${r.data.qty} ks</strong></td>
+        <td>${actionHtml}</td>
+      </tr>
+    `;
+  }).join('') + (rows.length > visibleRows.length
+    ? `<tr><td colspan="7" class="subtitle" style="text-align:center">Zobrazených prvých ${visibleRows.length} z ${rows.length} riadkov (importujú sa všetky).</td></tr>`
+    : '');
+
+  body.querySelectorAll('[data-dup-row]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const target = plan.rows.find((r) => r.id === sel.dataset.dupRow);
+      if (target) {
+        target.dupAction = sel.value;
+        renderCsvImportPreview();
+      }
+    });
+  });
+}
+
+function exportCsvErrors() {
+  const plan = state.csvImportPlan;
+  if (!plan) return;
+  const errRows = plan.rows.filter((r) => r.status === 'error');
+  if (errRows.length === 0) return;
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const headers = ['Riadok', 'Box', 'Druh', 'Názov', 'Závit', 'Ks', 'Dôvod chyby'];
+  const lines = errRows.map((r) => [
+    r.lineNo, r.data.boxCode, r.categoryLabel, r.data.name, r.data.threadSize, r.data.qty, r.reasons.join('; ')
+  ].map(esc).join(';'));
+  const csv = '\uFEFF' + [headers.map(esc).join(';'), ...lines].join('\r\n');
+  downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `boxy-sklad-chyby-importu.csv`);
+}
+
+async function executeCsvImport() {
+  const plan = state.csvImportPlan;
+  const user = await requireSignedIn();
+  if (!plan || !user || !state.activeStorageId) return;
+
+  const autoCreateBoxes = document.getElementById('csv-auto-create-boxes').checked;
+  const progressEl = document.getElementById('csv-import-progress');
+  const execBtn = document.getElementById('btn-csv-execute');
+  execBtn.disabled = true;
+  progressEl.classList.remove('hidden');
+
+  const toCreate = plan.rows.filter((r) => r.status !== 'error' && (!r.isDuplicate || r.dupAction === 'create'));
+  const toMerge = plan.rows.filter((r) => r.status !== 'error' && r.isDuplicate && r.dupAction === 'merge' && r.dupMatchId);
+  const now = Date.now();
+  const boxIdByCode = new Map(state.boxes.map((b) => [String(b.code || '').trim().toUpperCase(), b.id]));
+  const palette = ['#1d4ed8', '#0f766e', '#b45309', '#6d28d9', '#be123c', '#334155', '#047857'];
+
+  try {
+    // 1. Create missing boxes if enabled
+    let createdBoxes = 0;
+    if (autoCreateBoxes && plan.missingBoxes.length > 0) {
+      progressEl.textContent = `Vytváram ${plan.missingBoxes.length} nových boxov…`;
+      for (let i = 0; i < plan.missingBoxes.length; i += 400) {
+        const batch = writeBatch(db);
+        const slice = plan.missingBoxes.slice(i, i + 400);
+        slice.forEach((b, idx) => {
+          const ref = doc(collection(db, 'storages', state.activeStorageId, 'boxes'));
+          batch.set(ref, {
+            code: b.code,
+            name: b.name,
+            zone: b.zone || '',
+            color: palette[(state.boxes.length + i + idx) % palette.length],
+            notes: '',
+            createdByUid: user.uid,
+            createdAt: now
+          });
+          boxIdByCode.set(b.code, ref.id);
+          createdBoxes += 1;
+        });
+        await batch.commit();
+      }
+    }
+
+    // 2. Build item write operations (new + merged quantities)
+    const ops = [];
+    const mergeQtyTotals = new Map();
+    for (const r of toMerge) {
+      mergeQtyTotals.set(r.dupMatchId, (mergeQtyTotals.get(r.dupMatchId) || 0) + (Number(r.data.qty) || 0));
+    }
+    for (const [itemId, addQty] of mergeQtyTotals.entries()) {
+      const existing = state.items.find((i) => i.id === itemId);
+      if (!existing) continue;
+      const nextQty = Math.min(100000, Math.max(0, (Number(existing.qty) || 0) + addQty));
+      ops.push({
+        type: 'update',
+        ref: doc(db, 'storages', state.activeStorageId, 'items', itemId),
+        data: { qty: nextQty, updatedByEmail: user.email || '', updatedAt: now }
+      });
+    }
+
+    for (const r of toCreate) {
+      const d = r.data;
+      const resolvedBoxId = d.boxId || (d.boxCode ? boxIdByCode.get(d.boxCode) || '' : '');
+      const ref = doc(collection(db, 'storages', state.activeStorageId, 'items'));
+      ops.push({
+        type: 'set',
+        ref,
+        data: {
+          category: d.category,
+          usage: d.usage || '',
+          name: d.name,
+          threadSize: d.threadSize || '',
+          diameterMm: d.diameterMm ?? null,
+          lengthMm: d.lengthMm ?? null,
+          headType: d.headType || '',
+          driveType: d.driveType || '',
+          standard: d.standard || '',
+          material: d.material || '',
+          finish: d.finish || '',
+          boxId: resolvedBoxId,
+          boxCode: d.boxCode || '',
+          qty: Math.min(100000, Math.max(0, Number(d.qty) || 0)),
+          minQty: Math.min(100000, Math.max(0, Number(d.minQty) || 0)),
+          notes: d.notes || '',
+          photo: '',
+          createdByUid: user.uid,
+          updatedByEmail: user.email || '',
+          createdAt: now,
+          updatedAt: now
+        }
+      });
+    }
+
+    // 3. Commit in batches of 400 (Firestore limit is 500)
+    let done = 0;
+    for (let i = 0; i < ops.length; i += 400) {
+      const batch = writeBatch(db);
+      const slice = ops.slice(i, i + 400);
+      slice.forEach((op) => {
+        if (op.type === 'update') batch.update(op.ref, op.data);
+        else batch.set(op.ref, op.data);
+      });
+      await batch.commit();
+      done += slice.length;
+      progressEl.textContent = `Uložené ${done} / ${ops.length} operácií…`;
+    }
+
+    closeModal('modal-csv-import');
+    showToast(
+      `Import dokončený: ${toCreate.length} nových, ${mergeQtyTotals.size} aktualizovaných${createdBoxes > 0 ? `, ${createdBoxes} boxov` : ''}.`
+    );
+  } catch (err) {
+    progressEl.textContent = 'Import zlyhal. Skontroluj pripojenie a skús znova.';
+    showToast('Hromadný import zlyhal.', true);
+    execBtn.disabled = false;
+  }
+}
+
 function printTable() {
   const items = getFilteredItems();
   if (items.length === 0) {
@@ -2430,6 +2714,38 @@ function bindEvents() {
     if (f) await importJson(f);
   });
   document.getElementById('btn-export-csv').addEventListener('click', exportCsv);
+  document.getElementById('btn-download-csv-template').addEventListener('click', downloadCsvTemplate);
+  document.getElementById('btn-open-csv-import').addEventListener('click', () => void openCsvImportModal());
+  document.getElementById('btn-csv-template-inline').addEventListener('click', downloadCsvTemplate);
+  document.getElementById('btn-csv-clear').addEventListener('click', resetCsvImportModal);
+  document.getElementById('input-csv-import-file').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const text = await f.text();
+      document.getElementById('csv-paste-input').value = text;
+      analyzeCsvInput(text);
+    } catch {
+      showToast('Nepodarilo sa prečítať CSV súbor.', true);
+    }
+  });
+  document.getElementById('btn-csv-parse').addEventListener('click', () => analyzeCsvInput());
+  document.querySelectorAll('[data-dup-bulk]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const plan = state.csvImportPlan;
+      if (!plan) return;
+      const action = btn.dataset.dupBulk;
+      plan.rows.forEach((r) => {
+        if (!r.isDuplicate || r.status === 'error') return;
+        if (action === 'merge' && !r.dupMatchId) return;
+        r.dupAction = action;
+      });
+      renderCsvImportPreview();
+    });
+  });
+  document.getElementById('btn-csv-export-errors').addEventListener('click', exportCsvErrors);
+  document.getElementById('btn-csv-execute').addEventListener('click', () => void executeCsvImport());
 }
 
 if (!redirected) {

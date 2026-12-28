@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/icon.svg" />
-  <link rel="stylesheet" href="/src/style.css?v=1.5.2" />
+  <link rel="stylesheet" href="/src/style.css?v=1.6.0" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -147,7 +147,7 @@
 
     <footer class="app-footer no-print">
       <span>BoxySklad — evidencia spojovacieho materiálu</span>
-      <span class="dim-num">v1.5.2</span>
+      <span class="dim-num">v1.6.0</span>
     </footer>
   </div>
 
@@ -360,6 +360,78 @@
           <input id="input-import-json" type="file" accept=".json,application/json" class="hidden" />
         </label>
         <button id="btn-export-csv" type="button" class="btn btn-secondary btn-full">Exportovať tabuľku (.csv)</button>
+        <hr class="modal-divider" />
+        <button id="btn-download-csv-template" type="button" class="btn btn-secondary btn-full">Stiahnuť šablónu (Excel / Numbers .csv)</button>
+        <button id="btn-open-csv-import" type="button" class="btn btn-primary btn-full">Hromadný import (.csv / Excel / Numbers)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Mass Import (CSV / Excel / Numbers) -->
+  <div id="modal-csv-import" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="csv-import-title">
+    <div class="modal-sheet modal-lg">
+      <div class="modal-header">
+        <h2 id="csv-import-title">Hromadný import materiálu (.csv / Excel / Numbers)</h2>
+        <button type="button" data-close-modal="modal-csv-import" class="icon-btn" aria-label="Zavrieť">✕</button>
+      </div>
+      <div class="modal-body form-stack">
+        <div class="import-source-box">
+          <div class="import-source-actions">
+            <label class="btn btn-primary btn-sm" style="cursor:pointer">
+              <span>Vybrať .csv súbor</span>
+              <input id="input-csv-import-file" type="file" accept=".csv,text/csv,text/tab-separated-values,.tsv" class="hidden" />
+            </label>
+            <button id="btn-csv-template-inline" type="button" class="btn btn-secondary btn-sm">Stiahnuť šablónu (.csv)</button>
+            <button id="btn-csv-clear" type="button" class="btn btn-secondary btn-sm hidden">Vyčistiť</button>
+          </div>
+          <p class="helper-text">Podporuje <strong>Excel</strong> (<code>;</code>, UTF-8), <strong>Apple Numbers</strong> (<code>,</code> alebo <code>;</code>) aj priame vloženie buniek cez <code>Ctrl+V</code>.</p>
+          <textarea id="csv-paste-input" rows="4" class="input mono" placeholder="Alebo sem vlož riadky priamo z Excelu / Numbers (vrátane hlavičky)..."></textarea>
+          <div class="inline-action">
+            <button id="btn-csv-parse" type="button" class="btn btn-secondary btn-sm">Analyzovať a skontrolovať duplicity</button>
+            <span id="csv-delimiter-badge" class="subtitle"></span>
+          </div>
+        </div>
+
+        <div id="csv-preview-section" class="hidden form-stack">
+          <div id="csv-summary-bar" class="import-summary-bar"></div>
+
+          <div class="import-options-row">
+            <label class="import-check">
+              <input id="csv-auto-create-boxes" type="checkbox" checked />
+              <span>Automaticky vytvoriť chýbajúce boxy</span>
+            </label>
+            <div id="csv-dup-bulk-bar" class="import-dup-bulk hidden">
+              <span class="subtitle">Duplicity:</span>
+              <button type="button" class="preset-chip" data-dup-bulk="skip">Všetky preskočiť</button>
+              <button type="button" class="preset-chip" data-dup-bulk="merge">Všetky pripočítať ks</button>
+              <button type="button" class="preset-chip" data-dup-bulk="create">Všetky ako nové</button>
+            </div>
+          </div>
+
+          <div class="table-wrap import-table-wrap">
+            <table class="inv-table import-preview-table">
+              <thead>
+                <tr>
+                  <th>R.</th>
+                  <th>Stav</th>
+                  <th>Box</th>
+                  <th>Názov / druh</th>
+                  <th>Rozmer</th>
+                  <th>Ks</th>
+                  <th>Akcia / kontrola</th>
+                </tr>
+              </thead>
+              <tbody id="csv-preview-body"></tbody>
+            </table>
+          </div>
+
+          <div id="csv-import-progress" class="helper-text hidden"></div>
+
+          <div class="inline-action" style="justify-content:flex-end">
+            <button id="btn-csv-export-errors" type="button" class="btn btn-secondary btn-sm hidden">Stiahnuť chyby (.csv)</button>
+            <button id="btn-csv-execute" type="button" class="btn btn-primary">Importovať vybrané položky</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -404,6 +476,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <div id="print-sheet" class="print-only" aria-hidden="true"></div>
 
-  <script type="module" src="/src/main.js?v=1.5.2"></script>
+  <script type="module" src="/src/main.js?v=1.6.0"></script>
 </body>
 </html>
