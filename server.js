@@ -315,6 +315,9 @@ const IDENTIFY_SCHEMA = {
     material: { type: 'STRING' },
     finish: { type: 'STRING' },
     standard: { type: 'STRING' },
+    manufacturer: { type: 'STRING', nullable: true },
+    manufacturerConfidence: { type: 'STRING', enum: ['high', 'medium', 'low'] },
+    manufacturerHint: { type: 'STRING' },
     estimatedCount: { type: 'INTEGER' },
     confidence: { type: 'STRING', enum: ['high', 'medium', 'low'] },
     suggestedBoxCode: { type: 'STRING' },
@@ -331,6 +334,8 @@ const IDENTIFY_SCHEMA = {
     'material',
     'finish',
     'standard',
+    'manufacturerConfidence',
+    'manufacturerHint',
     'estimatedCount',
     'confidence',
     'suggestedBoxCode',
@@ -342,28 +347,47 @@ const IDENTIFY_PROMPT = `Si špecialista na spojovací materiál (skrutky, vruty
 Analyzuj fotografiu a urč presné parametre položky pre dielenský katalóg.
 
 PRAVIDLÁ PRESNÉHO ROZPOZNÁVANIA:
-1. ŠTÍTKY A RAZBA MAJÚ PREDNOSŤ: Ak je na fotke krabička, sáčok, štítok alebo razba na hlave (napr. "8.8", "10.9", "A2-70", "A4", "SPAX", "Fischer", "4,5x50", "M8x30", "TX20", "PZ2", "DIN 933", počet kusov "100 ks"), prečítaj presné hodnoty zo štítku/razby a daj confidence="high".
+1. ŠTÍTKY A RAZBA MAJÚ PREDNOSŤ: Ak je na fotke krabička, sáčok, štítok alebo razba na hlave (napr. "8.8", "10.9", "A2-70", "A4", "SPAX", "Fischer", "Mungo", "4,5x50", "M8x30", "TX20", "PZ2", "DIN 933", počet kusov "100 ks"), prečítaj presné hodnoty zo štítku/razby a daj confidence="high".
 2. ROZLÍŠENIE DRÁŽKY A HLAVY:
    - Kríž s 4 malými pomocnými ryskami medzi ramenami = "PZ2" (alebo PZ1/PZ3), čistý kríž bez rysiek = "PH2".
    - 6-cípa hviezda = "TX15" / "TX20" / "TX25" / "TX30".
    - Vnútorný 6-hran = "Imbus". Vonkajšia 6-hranná hlava/matica = "Kľúč 8" / "Kľúč 10" / "Kľúč 13" / "Kľúč 17" (pre M5=Kľúč 8, M6=Kľúč 10, M8=Kľúč 13, M10=Kľúč 17).
-   - Tvar hlavy používaj z názvov: "Zápustná", "Šesťhranná", "Polguľatá", "Valcová", "Taniérova", "Šošovková", "Bez hlavy (červík)" alebo "".
+   - Tvar hlavy používaj z názvov: "Zápustná", "Šesťhranná", "Polguľatá", "Valcová", "Taniérova", "Šošovková", "Bez hlavy (červík)" alebo pre hmoždinky: "S golierom (L/K/R)", "Bez goliera (prievlačná)", "Pre sťahovaciu pásku", alebo "".
 3. ZÁVIT, MATERIÁL A POVRCH:
    - Jemný rovnomerný závit s plochým koncom = metrický ("M3", "M4", "M5", "M6", "M8", "M10", "M12").
    - Hrubý ostrý závit so špicou = vrut/skrutka do dreva alebo univerzálna ("3,5×35", "4×40", "5×60" — použi znak ×).
    - Matná strieborno-sivá alebo razba A2/A4 -> material="Nerez A2" (alebo "Nerez A4"), finish="Bez úpravy".
    - Lesklá modrasto-strieborná -> material="Oceľ", finish="Zinok biely". Zlatistá -> material="Oceľ", finish="Zinok žltý".
    - Matná čierna trúbková hlava s ostrým závitom -> skrutka do sadrokartónu, material="Oceľ", finish="Fosfátovaná (sadrokartón)".
-   - Plastová hmoždinka (sivá/červená/žltá) -> category="hmozdinka", material="Plast / Nylon".
+   - Plastová hmoždinka (sivá/červená/čierno-červená/žltá/modrá) -> category="hmozdinka", material="Plast / Nylon".
 4. MIERKA V ZÁBERE: Ak je v zábere pravítko, posuvné meradlo, 5 mm štvorčekový papier alebo eurová minca (1 € = 23,25 mm, 2 € = 25,75 mm, 50c = 24,25 mm, 10c = 19,75 mm), prepočítaj podľa nej diameterMm a lengthMm. Ak mierka ani štítok chýba a rozmer len odhaduješ, nastav confidence="medium" alebo "low" (ak rozmer vôbec nevieš, daj diameterMm=0 a lengthMm=0) a spomeň to v notes.
-5. POČET KUSOV: Spočítaj viditeľné kusy na fotke (alebo číslo z balenia na štítku) do estimatedCount (min 1).`;
+5. POČET KUSOV: Spočítaj viditeľné kusy na fotke (alebo číslo z balenia na štítku) do estimatedCount (min 1).
+6. VÝROBCA PODĽA LOGA, RAZBY ALEBO FARBY (manufacturer, manufacturerConfidence, manufacturerHint):
+   - Fischer: dvojzložková červeno-sivá hmoždinka (DuoPower / DuoTec), logo "fischer", lisované "f" / "SX" / "UX" / "SXR".
+   - Mungo: čierno-červené alebo žlto-čierne balenie, modrá alebo sivá hmoždinka s lisovaným "M" / "mungo" / "MB" / "MU".
+   - Tox: výrazne červená hmoždinka (Tri, Liquix, Barracuda) alebo červeno-biele logo "TOX".
+   - Hilti: červené balenie/kufor s bielym "HILTI", lisované "H" / "HUD".
+   - Würth: bielo-červeno-čierne balenie "WÜRTH".
+   - Spax: zelená krabička, žlto-čierne logo "SPAX", hlava T-STAR plus, vlnitý závit.
+   - Bauhaus: červeno-biely štítok "BAUHAUS" / "PROBAU" / "WISENT" / "STABILIT".
+   - Rawlplug: červeno-biele / oranžovo-čierne balenie "RAWLPLUG".
+   - Klimas: žlto-modré balenie "KLIMAS Wkręt-met".
+   - Hornbach / OBI / Kutil: ak je čitateľný štítok predajne.
+   - Ak je logo/razba čitateľná alebo ide o jednoznačnú červeno-sivú DuoPower: nastav manufacturerConfidence="high".
+   - Ak ide len o odhad podľa farby bez loga: nastav manufacturerConfidence="medium" alebo "low" a v manufacturerHint uveď krátky dôvod (napr. "červená farba pripomína Tox").
+   - Ak výrobcu nevieš určiť vôbec (napr. obyčajná sivá hmoždinka bez loga): nastav manufacturer="No name", manufacturerConfidence="low" a manufacturerHint="".`;
 
 function normalizeDimensions(threadSizeRaw, diameterRaw, lengthRaw) {
-  let threadSize = String(threadSizeRaw || '')
-    .trim()
+  const trimmed = String(threadSizeRaw || '').trim();
+  const plugMatch = trimmed.match(/^(DuoPower|SXR|SX|UX|GKM|GK|FUR|GB|HM|S|N|L|K|R)\s+(.+)$/i);
+  const plugPrefix = plugMatch
+    ? (plugMatch[1].toLowerCase() === 'duopower' ? 'DuoPower' : plugMatch[1].toUpperCase())
+    : '';
+  const body = plugMatch ? plugMatch[2] : trimmed;
+  const cleanBody = body
     .replace(/\s*[xX*×]\s*/g, '×')
-    .replace(/^m(\d)/, 'M$1')
-    .slice(0, 40);
+    .replace(/^m(\d)/, 'M$1');
+  let threadSize = (plugPrefix ? `${plugPrefix} ${cleanBody}` : cleanBody).slice(0, 40);
 
   let diameterMm = Number(diameterRaw);
   diameterMm = Number.isFinite(diameterMm) && diameterMm > 0 && diameterMm <= 500 ? Math.round(diameterMm * 100) / 100 : null;
@@ -371,8 +395,8 @@ function normalizeDimensions(threadSizeRaw, diameterRaw, lengthRaw) {
   let lengthMm = Number(lengthRaw);
   lengthMm = Number.isFinite(lengthMm) && lengthMm > 0 && lengthMm <= 2000 ? Math.round(lengthMm * 10) / 10 : null;
 
-  if (threadSize) {
-    const m = threadSize.match(/^M?(\d+(?:[.,]\d+)?)(?:×(\d+(?:[.,]\d+)?))?$/i);
+  if (cleanBody) {
+    const m = cleanBody.match(/^M?(\d+(?:[.,]\d+)?)(?:×(\d+(?:[.,]\d+)?))?(?:\s*(?:L|K|R))?$/i);
     if (m) {
       const d = Number(m[1].replace(',', '.'));
       const l = m[2] ? Number(m[2].replace(',', '.')) : null;
@@ -380,7 +404,7 @@ function normalizeDimensions(threadSizeRaw, diameterRaw, lengthRaw) {
       if (!lengthMm && l && Number.isFinite(l) && l > 0) lengthMm = l;
     }
   } else if (diameterMm && lengthMm) {
-    threadSize = `${String(diameterMm).replace('.', ',')}×${lengthMm}`;
+    threadSize = `${plugPrefix ? `${plugPrefix} ` : ''}${String(diameterMm).replace('.', ',')}×${lengthMm}`;
   }
 
   return { threadSize, diameterMm, lengthMm };
@@ -476,6 +500,11 @@ async function handleIdentify(req, res) {
       material: String(parsed.material || '').trim().slice(0, 60),
       finish: String(parsed.finish || '').trim().slice(0, 60),
       standard: String(parsed.standard || '').trim().slice(0, 40),
+      manufacturer: String(parsed.manufacturer || 'No name').trim().slice(0, 60) || 'No name',
+      manufacturerConfidence: ['high', 'medium', 'low'].includes(parsed.manufacturerConfidence)
+        ? parsed.manufacturerConfidence
+        : 'low',
+      manufacturerHint: String(parsed.manufacturerHint || '').trim().slice(0, 160),
       estimatedCount: Math.max(1, Math.min(10000, Math.round(Number(parsed.estimatedCount) || 1))),
       confidence: ['high', 'medium', 'low'].includes(parsed.confidence) ? parsed.confidence : 'medium',
       suggestedBoxCode: String(parsed.suggestedBoxCode || '').trim().slice(0, 30),

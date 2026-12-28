@@ -20,11 +20,11 @@ import {
   OperationType,
   signInWithGoogle,
   signOutUser
-} from './firebase.js?v=1.7.4';
+} from './firebase.js?v=1.8.0';
 import {
   buildTemplateCsv,
   parseAndValidateImport
-} from './csvImport.js?v=1.7.4';
+} from './csvImport.js?v=1.8.0';
 import {
   ALL_THREAD_SUGGESTIONS,
   APP_VERSION,
@@ -58,7 +58,7 @@ import {
   THREAD_PRESETS,
   USAGE_OPTIONS,
   WALL_PLUG_HEAD_OPTIONS
-} from './schema.js?v=1.7.4';
+} from './schema.js?v=1.8.0';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 const DEFAULT_PAGE_SIZE = 25;
@@ -1059,6 +1059,49 @@ function clearAiCatalogMatch() {
   el.classList.add('hidden');
 }
 
+function clearAiManufacturerHint() {
+  const el = document.getElementById('ai-manufacturer-hint');
+  if (!el) return;
+  el.innerHTML = '';
+  el.className = 'ai-mfg-hint hidden';
+}
+
+function renderAiManufacturerHint(data) {
+  const el = document.getElementById('ai-manufacturer-hint');
+  const mfgInput = document.getElementById('field-manufacturer');
+  if (!el || !mfgInput) return;
+
+  const detected = normalizeManufacturer(data?.manufacturer);
+  const conf = data?.manufacturerConfidence || 'low';
+  const reason = String(data?.manufacturerHint || '').trim();
+
+  if (!detected || detected === DEFAULT_MANUFACTURER) {
+    clearAiManufacturerHint();
+    return;
+  }
+
+  if (conf === 'high') {
+    mfgInput.value = detected;
+    el.className = 'ai-mfg-hint ai-mfg-hint-ok';
+    el.innerHTML = `<span>AI rozpoznalo výrobcu: <strong>${escapeHtml(detected)}</strong>${reason ? ` · ${escapeHtml(reason)}` : ''}</span>`;
+    return;
+  }
+
+  el.className = 'ai-mfg-hint ai-mfg-hint-guess';
+  el.innerHTML = `
+    <span>Možný výrobca: <strong>${escapeHtml(detected)}</strong>${reason ? ` (${escapeHtml(reason)})` : ''}</span>
+    <button type="button" class="ai-mfg-apply" data-apply-mfg="${escapeHtml(detected)}">Použiť „${escapeHtml(detected)}“</button>
+  `;
+  const btn = el.querySelector('[data-apply-mfg]');
+  if (btn) {
+    btn.addEventListener('click', () => {
+      mfgInput.value = btn.dataset.applyMfg;
+      el.className = 'ai-mfg-hint ai-mfg-hint-ok';
+      el.innerHTML = `<span>Nastavený výrobca: <strong>${escapeHtml(detected)}</strong></span>`;
+    });
+  }
+}
+
 function populateBoxSelect(selectedId = '') {
   const sel = document.getElementById('field-box');
   sel.innerHTML = [
@@ -1197,6 +1240,7 @@ function prepareItemModalForm(item = null) {
   updatePhotoPreview(state.currentPhoto, '');
   setAiBadge('', '');
   clearAiCatalogMatch();
+  clearAiManufacturerHint();
   document.getElementById('btn-delete-item').classList.toggle('hidden', !item);
   document.getElementById('btn-duplicate-item').classList.toggle('hidden', !item);
   renderTemplatePresets(cat);
@@ -2708,6 +2752,7 @@ function bindEvents() {
     state.currentAiImage = null;
     setAiBadge('', '');
     clearAiCatalogMatch();
+    clearAiManufacturerHint();
     updatePhotoPreview('', '');
   });
 
